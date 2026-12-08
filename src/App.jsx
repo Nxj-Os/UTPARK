@@ -3,7 +3,9 @@ import EcosystemSwitcher from './components/EcosystemSwitcher'
 import PlazaModal from './components/PlazaModal'
 import TicketModal from './components/TicketModal'
 import { ToastContainer } from './context/UTPARKContext'
+import { leerSesion } from './services/auth'
 import AdminView from './views/AdminView'
+import LoginView from './views/LoginView'
 import StudentView from './views/StudentView'
 import TotemView from './views/TotemView'
 
@@ -15,6 +17,7 @@ function rutaActual() {
 }
 
 function App() {
+  const [sesion, setSesion] = useState(leerSesion)
   const [vista, setVista] = useState(rutaActual)
 
   useEffect(() => {
@@ -28,6 +31,10 @@ function App() {
     setVista(rutaActual())
     window.scrollTo({ top: 0 })
   }, [])
+
+  if (!sesion) {
+    return <LoginView onExito={setSesion} />
+  }
 
   return (
     <>

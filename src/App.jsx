@@ -3,7 +3,7 @@ import EcosystemSwitcher from './components/EcosystemSwitcher'
 import PlazaModal from './components/PlazaModal'
 import TicketModal from './components/TicketModal'
 import { ToastContainer } from './context/UTPARKContext'
-import { leerSesion } from './services/auth'
+import { cerrarSesion, leerSesion } from './services/auth'
 import AdminView from './views/AdminView'
 import LoginView from './views/LoginView'
 import StudentView from './views/StudentView'
@@ -32,6 +32,11 @@ function App() {
     window.scrollTo({ top: 0 })
   }, [])
 
+  const cerrar = useCallback(() => {
+    cerrarSesion()
+    setSesion(null)
+  }, [])
+
   if (!sesion) {
     return <LoginView onExito={setSesion} />
   }
@@ -43,7 +48,7 @@ function App() {
       ) : vista === 'admin' ? (
         <AdminView />
       ) : (
-        <StudentView />
+        <StudentView onCerrarSesion={cerrar} />
       )}
 
       <EcosystemSwitcher actual={vista} onNavigate={navegar} />

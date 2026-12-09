@@ -1,4 +1,4 @@
-import { Bell, Gauge, Map, User } from 'lucide-react'
+import { Bell, CircleHelp, Gauge, LogOut, Map, User } from 'lucide-react'
 import { useUTPARK } from '../context/UTPARKContext'
 import { NIVELES } from '../data/plazas'
 import { NotificationBell, LogoUTPARK } from './Chrome'
@@ -18,6 +18,7 @@ const TABS = [
   { id: 'mapa', nombre: 'Mapa 2D', Icono: Map },
   { id: 'aforo', nombre: 'Aforo General', Icono: Gauge },
   { id: 'cuenta', nombre: 'Mi Cuenta', Icono: User },
+  { id: 'ayuda', nombre: 'Ayuda', Icono: CircleHelp },
 ]
 
 export function BottomNav({ tab, onTab }) {
@@ -30,7 +31,7 @@ export function BottomNav({ tab, onTab }) {
             key={id}
             type="button"
             onClick={() => onTab(id)}
-            className={`relative flex flex-1 flex-col items-center gap-1 py-2.5 text-[10px] font-bold transition ${
+            className={`relative flex flex-1 flex-col items-center gap-1 px-0.5 py-2.5 text-center text-[10px] font-bold leading-tight transition ${
               activo ? 'text-white' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -106,7 +107,7 @@ export function AforoGeneral({ oscuro = false }) {
   )
 }
 
-export function MiCuenta({ onExplorar }) {
+export function MiCuenta({ onExplorar, onCerrarSesion }) {
   const { ticket, ticketVisible, abrirTicket, plazas, ahora } = useUTPARK()
   const plazaActiva = ticket ? plazas.find((p) => p.id === ticket.id) : null
   const restante = ticket ? Math.max(0, ticket.expiraEn - ahora) : 0
@@ -206,6 +207,15 @@ export function MiCuenta({ onExplorar }) {
         </span>
         <span>UTPARK · Portal universitario</span>
       </div>
+
+      <button
+        type="button"
+        onClick={onCerrarSesion}
+        className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-line bg-white px-4 py-3 text-sm font-bold text-slate-600 transition hover:border-utp hover:text-utp"
+      >
+        <LogOut size={16} />
+        Cerrar sesión
+      </button>
     </div>
   )
 }

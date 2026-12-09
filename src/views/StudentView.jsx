@@ -11,6 +11,7 @@ import {
   StatusBanner,
 } from '../components/Metricas'
 import { AvisoConduccion, LevelSelectBar, LevelsPanel } from '../components/Niveles'
+import AyudaPanel from '../components/Ayuda'
 import PlanCard from '../components/PlanCard'
 import { AforoGeneral, BottomNav, MiCuenta, MobileTopBar } from '../components/Movil'
 
@@ -45,9 +46,12 @@ function EncabezadoEscritorio() {
   )
 }
 
-function ContenidoEscritorio() {
+function ContenidoEscritorio({ seccion }) {
   const { nivel, refrescar, coleccionVacia } = useUTPARK()
   const esMoto = nivel === 'motos'
+  const esAyuda = seccion === 'ayuda'
+
+  if (esAyuda) return <AyudaPanel />
 
   return (
     <div className="mx-auto w-full max-w-[1400px] px-6 py-6 xl:px-8">
@@ -107,8 +111,12 @@ function ContenidoEscritorio() {
   )
 }
 
-function ContenidoMovil({ tab, onTab }) {
+function ContenidoMovil({ tab, onTab, onCerrarSesion }) {
   const { nivel, coleccionVacia, refrescar } = useUTPARK()
+
+  if (tab === 'ayuda') {
+    return <AyudaPanel />
+  }
 
   if (tab === 'aforo') {
     return (
@@ -131,7 +139,7 @@ function ContenidoMovil({ tab, onTab }) {
         <h1 className="text-xl font-extrabold tracking-tight text-navy">Mi Cuenta</h1>
         <p className="mt-0.5 text-xs text-slate-500">Hola, Nilton Jhon · Estudiante</p>
         <div className="mt-4">
-          <MiCuenta onExplorar={() => onTab('mapa')} />
+          <MiCuenta onExplorar={() => onTab('mapa')} onCerrarSesion={onCerrarSesion} />
         </div>
       </div>
     )
@@ -185,15 +193,16 @@ function ContenidoMovil({ tab, onTab }) {
   )
 }
 
-export default function StudentView() {
+export default function StudentView({ onCerrarSesion }) {
   const [tab, setTab] = useState('mapa')
+  const [seccion, setSeccion] = useState('estacionamiento')
 
   return (
     <>
       <div className="flex h-screen flex-col overflow-hidden md:hidden">
         <MobileTopBar />
         <main className="flex-1 overflow-y-auto bg-canvas pb-24">
-          <ContenidoMovil tab={tab} onTab={setTab} />
+          <ContenidoMovil tab={tab} onTab={setTab} onCerrarSesion={onCerrarSesion} />
         </main>
         <BottomNav tab={tab} onTab={setTab} />
       </div>
@@ -201,9 +210,13 @@ export default function StudentView() {
       <div className="hidden h-screen flex-col overflow-hidden md:flex">
         <EncabezadoEscritorio />
         <div className="flex min-h-0 flex-1">
-          <Sidebar />
+          <Sidebar
+            seccion={seccion}
+            onSeccion={setSeccion}
+            onCerrarSesion={onCerrarSesion}
+          />
           <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
-            <ContenidoEscritorio />
+            <ContenidoEscritorio seccion={seccion} />
           </main>
         </div>
       </div>

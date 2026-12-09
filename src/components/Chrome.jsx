@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, BookOpen, CalendarDays, CircleHelp, ExternalLink, Mail, Settings, ShieldCheck, SquareParking } from 'lucide-react'
+import { Bell, BookOpen, CircleHelp, ExternalLink, LogOut, Mail, ShieldCheck, SquareParking } from 'lucide-react'
 
 export const ALERTAS = [
   { id: 1, tipo: 'error', texto: 'Plaza B-04 liberada por vigilancia', tiempo: 'Hace 2 min' },
@@ -110,14 +110,11 @@ export function LogoUTPARK({ pequeno = false }) {
 }
 
 const ITEMS_CAMPUS = [
-  { id: 'cursos', nombre: 'Cursos', Icono: BookOpen },
-  { id: 'reservas', nombre: 'Reservas', Icono: CalendarDays },
-  { id: 'estacionamiento', nombre: 'Estacionamiento', Icono: SquareParking, activo: true },
+  { id: 'estacionamiento', nombre: 'Estacionamiento', Icono: SquareParking },
   { id: 'ayuda', nombre: 'Ayuda', Icono: CircleHelp },
-  { id: 'config', nombre: 'Configuración', Icono: Settings },
 ]
 
-export function Sidebar() {
+export function Sidebar({ seccion = 'estacionamiento', onSeccion, onCerrarSesion }) {
   return (
     <aside className="hidden w-60 shrink-0 flex-col overflow-y-auto bg-navy md:flex">
       <nav className="flex-1 px-3 py-5">
@@ -125,21 +122,26 @@ export function Sidebar() {
           MI CAMPUS
         </p>
         <ul className="space-y-1">
-          {ITEMS_CAMPUS.map(({ id, nombre, Icono, activo }) => (
-            <li key={id}>
-              <button
-                type="button"
-                className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold transition ${
-                  activo
-                    ? 'bg-utp text-white shadow-[0_6px_16px_rgba(200,16,46,0.35)]'
-                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                }`}
-              >
-                <Icono size={17} />
-                {nombre}
-              </button>
-            </li>
-          ))}
+          {ITEMS_CAMPUS.map(({ id, nombre, Icono }) => {
+            const activo = seccion === id
+            return (
+              <li key={id}>
+                <button
+                  type="button"
+                  onClick={() => onSeccion?.(id)}
+                  aria-current={activo ? 'page' : undefined}
+                  className={`relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold transition ${
+                    activo
+                      ? 'bg-utp text-white shadow-[0_6px_16px_rgba(200,16,46,0.35)]'
+                      : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <Icono size={17} />
+                  {nombre}
+                </button>
+              </li>
+            )
+          })}
         </ul>
 
         <p className="px-3 pb-2 pt-7 text-[10px] font-bold tracking-[0.14em] text-slate-500">
@@ -162,6 +164,17 @@ export function Sidebar() {
             </li>
           ))}
         </ul>
+
+        <div className="mt-7 border-t border-white/10 pt-4">
+          <button
+            type="button"
+            onClick={onCerrarSesion}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold text-slate-400 transition hover:bg-white/5 hover:text-white"
+          >
+            <LogOut size={17} />
+            Cerrar sesión
+          </button>
+        </div>
       </nav>
 
       <div className="px-4 pb-4">

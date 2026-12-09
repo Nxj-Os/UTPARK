@@ -12,6 +12,7 @@ import {
 } from '../components/Metricas'
 import { AvisoConduccion, LevelSelectBar, LevelsPanel } from '../components/Niveles'
 import AyudaPanel from '../components/Ayuda'
+import PanelMiPlaza from '../components/MiPlaza'
 import PlanCard from '../components/PlanCard'
 import { AforoGeneral, BottomNav, MiCuenta, MobileTopBar } from '../components/Movil'
 
@@ -90,6 +91,7 @@ function ContenidoEscritorio({ seccion }) {
       <div className="mt-5 space-y-4">
         <StatusBanner />
         <KpiCards />
+        <PanelMiPlaza />
 
         <div className="lg:hidden">
           <LevelSelectBar />

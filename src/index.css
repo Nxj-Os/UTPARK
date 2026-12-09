@@ -80,6 +80,24 @@ select {
   background-size: 32px 32px;
 }
 
+@keyframes scanline {
+  from {
+    transform: translateY(0);
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(110px);
+    opacity: 0.25;
+  }
+}
+
+.scanline {
+  animation: scanline 2.1s ease-in-out infinite alternate;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

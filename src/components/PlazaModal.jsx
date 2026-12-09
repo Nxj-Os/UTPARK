@@ -5,10 +5,26 @@ import { configNivel } from '../data/plazas'
 import { EstadoPill, formatearCuenta } from './PlazaCell'
 
 export default function PlazaModal() {
-  const { modalPlaza, cerrarPlaza, plazas, ocupar, apartar, liberar, confirmarLlegada, cancelarReserva, ahora } =
-    useUTPARK()
+  const {
+    modalPlaza,
+    cerrarPlaza,
+    plazas,
+    ocupar,
+    apartar,
+    liberar,
+    confirmarLlegada,
+    cancelarReserva,
+    ahora,
+    miPlaza,
+    setMiPlaza,
+  } = useUTPARK()
   const plaza = plazas.find((p) => p.id === modalPlaza)
   const [placa, setPlaca] = useState('ABC-123')
+
+  const liberarPlaza = () => {
+    if (miPlaza === plaza.id) setMiPlaza(null)
+    liberar(plaza.id)
+  }
 
   useEffect(() => {
     if (plaza) setPlaca(plaza.placa || 'ABC-123')
@@ -90,7 +106,10 @@ export default function PlazaModal() {
               <button
                 type="button"
                 disabled={!placa.trim()}
-                onClick={() => ocupar(plaza.id, placa.trim())}
+                onClick={() => {
+                  setMiPlaza(plaza.id)
+                  ocupar(plaza.id, placa.trim())
+                }}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-utp px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(200,16,46,0.7)] transition hover:bg-utp-dark disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <SquareParking size={18} />
@@ -135,7 +154,7 @@ export default function PlazaModal() {
 
               <button
                 type="button"
-                onClick={() => liberar(plaza.id)}
+                onClick={liberarPlaza}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"
               >
                 <Trash2 size={17} />
@@ -163,7 +182,10 @@ export default function PlazaModal() {
 
               <button
                 type="button"
-                onClick={() => confirmarLlegada(plaza.id)}
+                onClick={() => {
+                  setMiPlaza(plaza.id)
+                  confirmarLlegada(plaza.id)
+                }}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-utp px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(200,16,46,0.7)] transition hover:bg-utp-dark"
               >
                 <Timer size={18} />
@@ -180,7 +202,7 @@ export default function PlazaModal() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => liberar(plaza.id)}
+                  onClick={liberarPlaza}
                   className="rounded-xl border-2 border-emerald-500 px-3 py-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50"
                 >
                   Liberar Plaza

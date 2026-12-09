@@ -25,6 +25,13 @@ export function UTPARKProvider({ children }) {
   const [ticketVisible, setTicketVisible] = useState(false)
   const [nivel, setNivelState] = useState('exterior')
   const [sector, setSector] = useState('A')
+  const [miPlaza, setMiPlazaState] = useState(() => {
+    try {
+      return localStorage.getItem('utpark.miPlaza') || null
+    } catch {
+      return null
+    }
+  })
 
   const unsubRef = useRef(null)
   const procesandoRef = useRef(new Set())
@@ -169,6 +176,23 @@ export function UTPARKProvider({ children }) {
 
   const abrirPlaza = useCallback((id) => setModalPlaza(id), [])
   const cerrarPlaza = useCallback(() => setModalPlaza(null), [])
+
+  const setMiPlaza = useCallback((id) => {
+    setMiPlazaState(id || null)
+    try {
+      if (id) localStorage.setItem('utpark.miPlaza', id)
+      else localStorage.removeItem('utpark.miPlaza')
+    } catch {
+      // sin storage disponible
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!miPlaza) return
+    const propia = plazas.find((p) => p.id === miPlaza)
+    if (!propia || propia.estado === 'libre') setMiPlaza(null)
+  }, [plazas, miPlaza, setMiPlaza])
+
   const abrirTicket = useCallback(() => setTicketVisible(true), [])
   const cerrarTicket = useCallback(() => setTicketVisible(false), [])
 
@@ -269,6 +293,8 @@ export function UTPARKProvider({ children }) {
     setNivel,
     sector,
     setSector,
+    miPlaza,
+    setMiPlaza,
     toasts,
     notificar,
     cerrarToast,

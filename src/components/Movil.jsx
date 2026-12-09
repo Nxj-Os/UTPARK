@@ -2,6 +2,7 @@ import { Bell, CircleHelp, Gauge, LogOut, Map, User } from 'lucide-react'
 import { useUTPARK } from '../context/UTPARKContext'
 import { NIVELES } from '../data/plazas'
 import { NotificationBell, LogoUTPARK } from './Chrome'
+import PanelMiPlaza from './MiPlaza'
 import { calcularAforo } from './Metricas'
 import { formatearCuenta } from './PlazaCell'
 
@@ -147,6 +148,8 @@ export function MiCuenta({ onExplorar, onCerrarSesion }) {
           </div>
         </div>
       </div>
+
+      <PanelMiPlaza compacto />
 
       <div className="rounded-xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between">

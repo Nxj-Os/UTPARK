@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Bike, ChevronRight, Info, Lock, SquareParking, Timer, Zap } from 'lucide-react'
+import {
+  Bike,
+  ChevronRight,
+  Info,
+  Lock,
+  LogIn,
+  LogOut,
+  QrCode,
+  Search,
+  SquareParking,
+  Timer,
+  Zap,
+} from 'lucide-react'
 import { useUTPARK } from '../context/UTPARKContext'
 import { NIVELES, codigoDe, configNivel } from '../data/plazas'
 import { AforoGeneral } from '../components/Movil'
@@ -64,6 +76,16 @@ function PaseDigital({ pase, onNuevo }) {
       <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-700">
         TRANQUERA ABIERTA · VÁLIDO POR HOY
       </p>
+
+      <div className="mt-4 rounded-2xl border-2 border-dashed border-line bg-slate-50 p-3">
+        <p className="text-[10px] font-extrabold tracking-[0.18em] text-slate-400">QR DE SALIDA</p>
+        <QRSimulado value={`SAL|${pase.plaza}|${pase.placa}`} size={104} className="mx-auto mt-2" />
+        <p className="mt-2 text-[11px] font-semibold leading-snug text-slate-500">
+          Guarda este código. Al retirarte, ingrésalo en el tótem (o escribe tu placa) para liberar
+          tu plaza de forma automática.
+        </p>
+      </div>
+
       <button
         type="button"
         onClick={onNuevo}
@@ -75,16 +97,64 @@ function PaseDigital({ pase, onNuevo }) {
   )
 }
 
+function PaseSalida({ pase, onNuevo }) {
+  return (
+    <div className="mx-auto w-full max-w-sm rounded-3xl bg-white p-6 text-center text-navy shadow-[0_30px_60px_-20px_rgba(0,0,0,0.7)]">
+      <p className="text-[10px] font-extrabold tracking-[0.18em] text-slate-400">
+        PASE DE SALIDA DIGITAL
+      </p>
+      <p className="mt-1 text-lg font-extrabold text-navy">UTPARK · UTP+class</p>
+      <div className="mt-4 rounded-2xl border border-line p-3">
+        <QRSimulado value={pase.qr} size={176} className="mx-auto" />
+      </div>
+      <p className="mt-4 text-3xl font-extrabold tracking-tight">{pase.plaza}</p>
+      <p className="text-sm font-semibold text-slate-500">
+        {pase.nivel} · Placa {pase.placa}
+      </p>
+      <div className="mt-3 flex flex-wrap justify-center gap-2 text-[11px] font-bold">
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">
+          Código {pase.codigo}
+        </span>
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">{pase.hora}</span>
+      </div>
+      <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-700">
+        PLAZA LIBERADA · GRACIAS POR TU VISITA
+      </p>
+      <button
+        type="button"
+        onClick={onNuevo}
+        className="mt-4 w-full rounded-xl bg-navy px-4 py-3.5 text-sm font-bold text-white transition hover:bg-navy-800"
+      >
+        Nuevo registro de salida
+      </button>
+    </div>
+  )
+}
+
 export default function TotemView() {
-  const { plazas, nivel, setNivel, ocupar, ahora, coleccionVacia, inicializar, notificar } =
-    useUTPARK()
+  const {
+    plazas,
+    nivel,
+    setNivel,
+    ocupar,
+    liberar,
+    ahora,
+    coleccionVacia,
+    inicializar,
+    notificar,
+  } = useUTPARK()
   const [seleccion, setSeleccion] = useState(null)
   const [placa, setPlaca] = useState('ABC-123')
   const [fase, setFase] = useState('sel')
   const [pase, setPase] = useState(null)
+  const [modo, setModo] = useState('ingreso')
+  const [consulta, setConsulta] = useState('')
+  const [hallazgo, setHallazgo] = useState(null)
+  const [errorSalida, setErrorSalida] = useState('')
 
   const cfg = configNivel(nivel)
   const libres = plazas.filter((p) => p.nivel === nivel && p.estado === 'libre')
+  const ocupadas = plazas.filter((p) => p.estado !== 'libre')
   const { total, libres: libresNivel, pct } = calcularAforo(plazas, nivel)
   const reloj = new Date(ahora).toLocaleTimeString('es-PE', {
     hour: '2-digit',
@@ -121,7 +191,60 @@ export default function TotemView() {
     setFase('sel')
     setSeleccion(null)
     setPase(null)
+    setConsulta('')
+    setHallazgo(null)
+    setErrorSalida('')
   }
+
+  const cambiarModo = (m) => {
+    if (m === modo) return
+    setModo(m)
+    reiniciar()
+  }
+
+  const buscarSalida = () => {
+    const q = consulta.trim().toUpperCase().replace(/\s+/g, '')
+    if (!q) return
+    const encontrado = plazas.find(
+      (p) =>
+        p.estado !== 'libre' &&
+        (p.codigo.toUpperCase() === q || String(p.placa || '').toUpperCase().replace(/\s+/g, '') === q),
+    )
+    if (!encontrado) {
+      setHallazgo(null)
+      setErrorSalida(
+        `No encontramos una plaza activa con “${consulta.trim()}”. Revisa la placa o el código.`,
+      )
+      return
+    }
+    setErrorSalida('')
+    setHallazgo(encontrado)
+  }
+
+  const confirmarSalida = async () => {
+    if (!hallazgo) return
+    const datos = {
+      id: hallazgo.id,
+      codigo: hallazgo.codigo,
+      nivel: hallazgo.nivel,
+      placa: hallazgo.placa || 'Sin placa',
+    }
+    setFase('abriendo')
+    await liberar(datos.id)
+    setTimeout(() => {
+      setPase({
+        qr: `SAL|${datos.codigo}|${datos.placa}`,
+        codigo: `SAL-${String(Date.now()).slice(-6)}`,
+        plaza: datos.codigo,
+        nivel: configNivel(datos.nivel).nombre,
+        placa: datos.placa,
+        hora: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+      })
+      setFase('pase')
+    }, 2100)
+  }
+
+  const placaTransito = modo === 'ingreso' ? placa : hallazgo?.placa || ''
 
   return (
     <div className="min-h-screen bg-navy text-white">
@@ -147,16 +270,52 @@ export default function TotemView() {
       </header>
 
       <main className="mx-auto max-w-6xl px-5 py-7">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-2xl border border-white/10 bg-white/[0.04] p-1.5">
+            <button
+              type="button"
+              onClick={() => cambiarModo('ingreso')}
+              aria-pressed={modo === 'ingreso'}
+              className={`flex items-center gap-2 rounded-xl px-5 py-3 text-xs font-extrabold tracking-wider transition ${
+                modo === 'ingreso'
+                  ? 'bg-utp text-white shadow-[0_10px_26px_-12px_rgba(200,16,46,0.9)]'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <LogIn size={16} />
+              ENTRADA
+            </button>
+            <button
+              type="button"
+              onClick={() => cambiarModo('salida')}
+              aria-pressed={modo === 'salida'}
+              className={`flex items-center gap-2 rounded-xl px-5 py-3 text-xs font-extrabold tracking-wider transition ${
+                modo === 'salida'
+                  ? 'bg-utp text-white shadow-[0_10px_26px_-12px_rgba(200,16,46,0.9)]'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <LogOut size={16} />
+              SALIDA
+            </button>
+          </div>
+          <p className="text-[11px] font-extrabold tracking-[0.16em] text-slate-500">
+            GARITA UTP · TÓTEM AUTOASISTIDO
+          </p>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-extrabold tracking-[0.16em] text-slate-500">
               UNIVERSIDAD TECNOLÓGICA DEL PERÚ
             </p>
             <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Bienvenido al campus UTP
+              {modo === 'ingreso' ? 'Bienvenido al campus UTP' : 'Salida del estacionamiento'}
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              Selecciona tu plaza libre y levanta la tranquera con un toque.
+              {modo === 'ingreso'
+                ? 'Selecciona tu plaza libre y levanta la tranquera con un toque.'
+                : 'Identifica tu plaza y libérala para levantar la tranquera de salida.'}
             </p>
           </div>
           <div className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-right">
@@ -188,6 +347,7 @@ export default function TotemView() {
           <AforoGeneral oscuro />
         </div>
 
+        {modo === 'ingreso' ? (
         <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.04] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-extrabold tracking-wide">1 · ELIGE EL NIVEL</h2>
@@ -325,17 +485,162 @@ export default function TotemView() {
             </p>
           </div>
         </div>
+        ) : (
+        <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.04] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-extrabold tracking-wide">1 · IDENTIFICA TU PLAZA</h2>
+            <span className="rounded-full bg-sky-500/15 px-2.5 py-1 text-[11px] font-extrabold text-sky-400">
+              {ocupadas.length} plazas activas
+            </span>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-end gap-4">
+            <label className="block">
+              <span className="text-[10px] font-extrabold tracking-wider text-slate-500">
+                PLACA O CÓDIGO DE PLAZA
+              </span>
+              <input
+                value={consulta}
+                onChange={(e) => setConsulta(e.target.value.toUpperCase())}
+                maxLength={12}
+                placeholder="ABC-123 o A-01"
+                onKeyDown={(e) => e.key === 'Enter' && buscarSalida()}
+                className="mt-1.5 w-56 rounded-xl border border-white/15 bg-navy px-4 py-3 text-lg font-extrabold tracking-widest text-white outline-none transition placeholder:tracking-normal placeholder:text-slate-600 focus:border-utp focus:ring-2 focus:ring-utp/40"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={buscarSalida}
+              disabled={!consulta.trim()}
+              className="flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-3.5 text-sm font-extrabold text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Search size={17} />
+              Buscar plaza
+            </button>
+          </div>
+
+          {errorSalida && (
+            <p className="mt-3 rounded-xl border border-red-400/30 bg-red-500/10 px-3.5 py-2.5 text-[12.5px] font-bold text-red-300">
+              {errorSalida}
+            </p>
+          )}
+
+          {hallazgo ? (
+            <div className="mt-5 rounded-2xl border-2 border-emerald-400/40 bg-emerald-500/10 p-4">
+              <p className="text-[10px] font-extrabold tracking-wider text-emerald-400">
+                PLAZA ENCONTRADA
+              </p>
+              <div className="mt-2 flex flex-wrap items-end gap-x-8 gap-y-3">
+                <div>
+                  <p className="text-[10px] font-extrabold tracking-wider text-slate-500">PLAZA</p>
+                  <p className="text-3xl font-extrabold tracking-tight">{hallazgo.codigo}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold tracking-wider text-slate-500">NIVEL</p>
+                  <p className="text-lg font-extrabold">
+                    {configNivel(hallazgo.nivel).nombre}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold tracking-wider text-slate-500">PLACA</p>
+                  <p className="text-lg font-extrabold tracking-widest">
+                    {hallazgo.placa || '—'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold tracking-wider text-slate-500">
+                    ESTADO
+                  </p>
+                  <p className="text-lg font-extrabold text-amber-400">
+                    {hallazgo.estado === 'reservado' ? 'RESERVADA' : 'OCUPADA'}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={confirmarSalida}
+                  className="flex items-center justify-center gap-2 rounded-xl bg-utp px-6 py-4 text-sm font-extrabold text-white shadow-[0_16px_36px_-14px_rgba(200,16,46,0.9)] transition hover:bg-utp-dark"
+                >
+                  <Zap size={18} />
+                  Liberar plaza y levantar tranquera
+                  <ChevronRight size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHallazgo(null)}
+                  className="rounded-xl border border-white/15 px-5 py-4 text-sm font-bold text-slate-400 transition hover:bg-white/5 hover:text-white"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-5 border-t border-white/10 pt-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-extrabold tracking-wide">
+                  O TOCA TU PLAZA EN LA LISTA
+                </h2>
+                <span className="rounded-full bg-white/5 px-2.5 py-1 text-[11px] font-extrabold text-slate-400">
+                  Solo plazas activas
+                </span>
+              </div>
+
+              {ocupadas.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/15 px-4 py-8 text-center">
+                  <Lock size={22} className="mx-auto text-slate-500" />
+                  <p className="mt-2 text-sm font-bold text-slate-400">
+                    No hay plazas ocupadas en este momento
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">Todo el estacionamiento está libre.</p>
+                </div>
+              ) : (
+                <div className="max-h-60 overflow-y-auto pr-1">
+                  <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-7">
+                    {ocupadas.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setErrorSalida('')
+                          setHallazgo(p)
+                        }}
+                        className="flex flex-col items-center gap-0.5 rounded-xl border-2 border-amber-500/40 bg-amber-500/10 px-1.5 py-2.5 text-center transition hover:border-amber-400 hover:bg-amber-500/20"
+                      >
+                        <span className="text-xs font-extrabold text-amber-300">{p.codigo}</span>
+                        <span className="max-w-full truncate text-[9px] font-extrabold tracking-wider text-amber-400/70">
+                          {p.placa || '—'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <p className="mt-4 flex items-start gap-1.5 text-[11px] font-semibold leading-snug text-slate-500">
+            <QrCode size={13} className="mt-0.5 shrink-0" />
+            ¿Tienes tu QR de salida? Escanéalo en la garita o escribe tu placa: el sistema libera
+            tu plaza y levanta la tranquera automáticamente.
+          </p>
+        </div>
+        )}
       </main>
 
       {fase === 'abriendo' && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-navy/97 px-5 backdrop-blur">
-          <TranqueraAnim placa={placa} />
+          <TranqueraAnim placa={placaTransito} />
         </div>
       )}
 
       {fase === 'pase' && pase && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 px-4 py-8 backdrop-blur">
-          <PaseDigital pase={pase} onNuevo={reiniciar} />
+          {modo === 'ingreso' ? (
+            <PaseDigital pase={pase} onNuevo={reiniciar} />
+          ) : (
+            <PaseSalida pase={pase} onNuevo={reiniciar} />
+          )}
         </div>
       )}
     </div>

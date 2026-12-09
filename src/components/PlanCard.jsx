@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react'
 import { ArrowRight, ArrowUp, Clock, Info, LayoutGrid, Sparkles } from 'lucide-react'
 import { useUTPARK } from '../context/UTPARKContext'
 import { configNivel, etiquetaSector } from '../data/plazas'
+import MapaExterior from './MapaExterior'
 import PlazaCell from './PlazaCell'
 import { calcularAforo } from './Metricas'
 
@@ -30,14 +31,15 @@ function Aisle({ variante = 'sentido', ruta }) {
   )
 }
 
-export default function PlanCard() {
+export default function PlanCard({ onPlaza, seleccion }) {
   const { plazas, nivel, sector, setSector, abrirPlaza } = useUTPARK()
   const cfg = configNivel(nivel)
   const [cenital, setCenital] = useState(false)
   const esMoto = cfg.tipo === 'moto'
+  const esExterior = nivel === 'exterior'
 
   const delNivel = plazas.filter((p) => p.nivel === nivel)
-  const visibles = esMoto ? delNivel : delNivel.filter((p) => p.sector === sector)
+  const visibles = esMoto || esExterior ? delNivel : delNivel.filter((p) => p.sector === sector)
   const filas = [...new Set(visibles.map((p) => p.fila))]
   const libres = visibles.filter((p) => p.estado === 'libre').length
   const reservadas = visibles.filter((p) => p.estado === 'reservado').length
@@ -46,9 +48,11 @@ export default function PlanCard() {
 
   const minAncho = esMoto ? 'min-w-[600px]' : 'min-w-[340px]'
 
+  const elegir = (plaza) => (onPlaza ? onPlaza(plaza) : abrirPlaza(plaza.id))
+
   const asignarme = () => {
     const libre = delNivel.find((p) => p.estado === 'libre')
-    if (libre) abrirPlaza(libre.id)
+    if (libre) elegir(libre)
   }
 
   return (
@@ -61,11 +65,13 @@ export default function PlanCard() {
           <p className="mt-0.5 text-[11px] text-slate-500">
             {esMoto
               ? `Filas A-D · ${totalNivel} plazas para moto`
-              : `Sector ${etiquetaSector(sector)} · Fragmento de ${visibles.length} plazas del nivel`}
+              : esExterior
+                ? `Zonas A, B, C · ${totalNivel} plazas al aire libre`
+                : `Sector ${etiquetaSector(sector)} · Fragmento de ${visibles.length} plazas del nivel`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!esMoto && (
+          {!esMoto && !esExterior && (
             <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
               {cfg.sectores.map((s) => (
                 <button
@@ -91,62 +97,73 @@ export default function PlanCard() {
               Asígneme una plaza
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setCenital((v) => !v)}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
-              cenital
-                ? 'border-navy bg-navy text-white'
-                : 'border-line bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <LayoutGrid size={13} />
-            Vista cenital
-          </button>
+          {!esExterior && (
+            <button
+              type="button"
+              onClick={() => setCenital((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition ${
+                cenital
+                  ? 'border-navy bg-navy text-white'
+                  : 'border-line bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <LayoutGrid size={13} />
+              Vista cenital
+            </button>
+          )}
         </div>
       </div>
 
       <div className="px-4 py-4 sm:px-5">
         <div className="mb-3 flex items-center justify-between text-[10px] font-extrabold tracking-wider text-slate-400">
-          <span>→ ACCESO AL SECTOR</span>
+          <span>→ {esExterior ? 'ACCESO VEHICULAR' : 'ACCESO AL SECTOR'}</span>
           <span className="flex items-center gap-1">
             <ArrowUp size={12} /> NORTE
           </span>
         </div>
 
-        <div className="overflow-x-auto pb-1">
-          <div className={`${minAncho} space-y-2.5 rounded-xl p-3 transition-colors ${
-            cenital ? 'blueprint bg-slate-700' : 'border border-line bg-slate-50'
-          }`}>
-            {filas.map((fila, i) => (
-              <Fragment key={fila}>
-                <div className="flex items-stretch gap-2.5">
-                  <span
-                    className={`flex w-5 shrink-0 items-center justify-center text-[13px] font-extrabold ${
-                      cenital ? 'text-slate-300' : 'text-slate-500'
-                    }`}
-                  >
-                    {fila}
-                  </span>
-                  <div className="flex flex-1 gap-2.5">
-                    {visibles
-                      .filter((p) => p.fila === fila)
-                      .map((p) => (
-                        <PlazaCell key={p.id} plaza={p} />
-                      ))}
+        {esExterior ? (
+          <MapaExterior plazas={visibles} onPlaza={elegir} seleccion={seleccion} />
+        ) : (
+          <div className="overflow-x-auto pb-1">
+            <div className={`${minAncho} space-y-2.5 rounded-xl p-3 transition-colors ${
+              cenital ? 'blueprint bg-slate-700' : 'border border-line bg-slate-50'
+            }`}>
+              {filas.map((fila, i) => (
+                <Fragment key={fila}>
+                  <div className="flex items-stretch gap-2.5">
+                    <span
+                      className={`flex w-5 shrink-0 items-center justify-center text-[13px] font-extrabold ${
+                        cenital ? 'text-slate-300' : 'text-slate-500'
+                      }`}
+                    >
+                      {fila}
+                    </span>
+                    <div className="flex flex-1 gap-2.5">
+                      {visibles
+                        .filter((p) => p.fila === fila)
+                        .map((p) => (
+                          <PlazaCell
+                            key={p.id}
+                            plaza={p}
+                            seleccionada={seleccion === p.id}
+                            onClick={elegir}
+                          />
+                        ))}
+                    </div>
                   </div>
-                </div>
-                {esMoto ? (
-                  (fila === 'A' || fila === 'C') && (
-                    <Aisle variante={fila === 'A' ? 'entrada' : 'sentido'} />
-                  )
-                ) : (
-                  i < filas.length - 1 && <Aisle variante="sentido" />
-                )}
-              </Fragment>
-            ))}
+                  {esMoto ? (
+                    (fila === 'A' || fila === 'C') && (
+                      <Aisle variante={fila === 'A' ? 'entrada' : 'sentido'} />
+                    )
+                  ) : (
+                    i < filas.length - 1 && <Aisle variante="sentido" />
+                  )}
+                </Fragment>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3.5 text-[11px] font-semibold text-slate-500">
@@ -165,7 +182,8 @@ export default function PlanCard() {
             </span>
           </div>
           <p className="text-[11px] font-semibold text-slate-500">
-            En este sector: <strong className="text-emerald-600">{libres} libres</strong> ·{' '}
+            {esExterior ? 'En el exterior:' : 'En este sector:'}{' '}
+            <strong className="text-emerald-600">{libres} libres</strong> ·{' '}
             <strong className="text-red-500">{ocupados} ocupados</strong>
             {reservadas > 0 && (
               <>
@@ -183,6 +201,11 @@ export default function PlanCard() {
               <>
                 Los indicadores corresponden únicamente a la Zona Motos. Aquí solo se muestran motos
                 y plazas para moto.
+              </>
+            ) : esExterior ? (
+              <>
+                Los indicadores corresponden al estacionamiento exterior ({totalNivel} plazas). El
+                plano muestra las zonas A, B y C con estado en vivo.
               </>
             ) : (
               <>

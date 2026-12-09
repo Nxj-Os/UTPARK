@@ -1,7 +1,9 @@
+import { MAPA_EXTERIOR } from './mapaExterior'
+
 export const NIVELES = [
+  { id: 'exterior', nombre: 'Exterior', tipo: 'auto', sectores: ['A', 'B', 'C'] },
   { id: 's1', nombre: 'Sótano 1', tipo: 'auto', sectores: ['AB', 'CD', 'EF'] },
   { id: 's2', nombre: 'Sótano 2', tipo: 'auto', sectores: ['AB', 'CD', 'EF'] },
-  { id: 's3', nombre: 'Sótano 3', tipo: 'auto', sectores: ['AB', 'CD', 'EF'] },
   { id: 'motos', nombre: 'Zona Motos', tipo: 'moto', sectores: ['AD'] },
 ]
 
@@ -26,6 +28,7 @@ export function configNivel(id) {
 
 export function etiquetaSector(sector) {
   if (sector === 'AD') return 'A-D'
+  if (sector.length === 1) return sector
   return `${sector.charAt(0)}-${sector.charAt(1)}`
 }
 
@@ -49,8 +52,9 @@ function estadoSemilla(nivel, i) {
       return i % 4 === 0 ? 'libre' : 'ocupado'
     case 's1':
       return i % 3 === 0 ? 'ocupado' : 'libre'
-    case 's3':
-      return i % 2 === 0 ? 'libre' : 'ocupado'
+    case 'exterior':
+      if (i % 7 === 3) return 'reservado'
+      return i % 2 === 0 ? 'ocupado' : 'libre'
     case 'motos':
       if (i % 11 === 4) return 'reservado'
       return i % 2 === 0 || i % 5 === 1 ? 'ocupado' : 'libre'
@@ -61,7 +65,24 @@ function estadoSemilla(nivel, i) {
 
 function construirBase() {
   const base = []
+  let idxExterior = 0
+  for (const p of MAPA_EXTERIOR) {
+    base.push({
+      id: `exterior-${p.codigo}`,
+      codigo: p.codigo,
+      nivel: 'exterior',
+      sector: p.sector,
+      fila: p.fila,
+      tipo: 'auto',
+      idxEnNivel: idxExterior++,
+      x: p.x,
+      y: p.y,
+      w: p.w,
+      h: p.h,
+    })
+  }
   for (const nivel of NIVELES) {
+    if (nivel.id === 'exterior') continue
     let idx = 0
     for (const sector of nivel.sectores) {
       for (const fila of SECTOR_ROWS[sector]) {

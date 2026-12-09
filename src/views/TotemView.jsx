@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Bike, ChevronRight, Lock, SquareParking, Timer, Zap } from 'lucide-react'
+import { Bike, ChevronRight, Info, Lock, SquareParking, Timer, Zap } from 'lucide-react'
 import { useUTPARK } from '../context/UTPARKContext'
 import { NIVELES, codigoDe, configNivel } from '../data/plazas'
 import { AforoGeneral } from '../components/Movil'
+import PlanCard from '../components/PlanCard'
 import QRSimulado from '../components/QRSimulado'
 import { calcularAforo } from '../components/Metricas'
 import { LogoUTPARK } from '../components/Chrome'
@@ -75,7 +76,8 @@ function PaseDigital({ pase, onNuevo }) {
 }
 
 export default function TotemView() {
-  const { plazas, nivel, setNivel, ocupar, ahora, coleccionVacia, inicializar } = useUTPARK()
+  const { plazas, nivel, setNivel, ocupar, ahora, coleccionVacia, inicializar, notificar } =
+    useUTPARK()
   const [seleccion, setSeleccion] = useState(null)
   const [placa, setPlaca] = useState('ABC-123')
   const [fase, setFase] = useState('sel')
@@ -89,6 +91,14 @@ export default function TotemView() {
     minute: '2-digit',
     second: '2-digit',
   })
+
+  const elegir = (plaza) => {
+    if (plaza.estado !== 'libre') {
+      notificar(`La plaza ${plaza.codigo} ya no está libre`, 'error')
+      return
+    }
+    setSeleccion((prev) => (prev === plaza.id ? null : plaza.id))
+  }
 
   const confirmar = async () => {
     if (!seleccion) return
@@ -116,7 +126,7 @@ export default function TotemView() {
   return (
     <div className="min-h-screen bg-navy text-white">
       <header className="border-b border-white/10 bg-navy-800">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
           <div className="flex items-center gap-4">
             <LogoUTPARK pequeno />
             <span className="hidden h-5 w-px bg-white/15 sm:block" />
@@ -136,7 +146,7 @@ export default function TotemView() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-5 py-7">
+      <main className="mx-auto max-w-6xl px-5 py-7">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-extrabold tracking-[0.16em] text-slate-500">
@@ -209,46 +219,64 @@ export default function TotemView() {
             </div>
           </div>
 
-          <div className="mt-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-extrabold tracking-wide">2 · TOCA UNA PLAZA LIBRE</h2>
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-extrabold text-emerald-400">
-                {libres.length} disponibles · {pct}% ocupado
-              </span>
+          <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.15fr)]">
+            <div>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-extrabold tracking-wide">2 · TOCA UNA PLAZA LIBRE</h2>
+                <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-extrabold text-emerald-400">
+                  {libres.length} disponibles · {pct}% ocupado
+                </span>
+              </div>
+
+              {libres.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/15 px-4 py-8 text-center">
+                  <Lock size={22} className="mx-auto text-slate-500" />
+                  <p className="mt-2 text-sm font-bold text-slate-400">
+                    No hay plazas libres en {cfg.nombre}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Elige otro nivel o libera un espacio.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 xl:grid-cols-5">
+                  {libres.map((p) => {
+                    const activo = seleccion === p.id
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setSeleccion((prev) => (prev === p.id ? null : p.id))}
+                        className={`flex flex-col items-center gap-1 rounded-xl border-2 px-1.5 py-3 text-center transition ${
+                          activo
+                            ? 'border-emerald-400 bg-emerald-500 text-white shadow-[0_10px_24px_-10px_rgba(16,185,129,0.9)]'
+                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:border-emerald-400 hover:bg-emerald-500/20'
+                        }`}
+                      >
+                        <span className="text-xs font-extrabold">{p.codigo}</span>
+                        <span className="text-[9px] font-extrabold tracking-wider">
+                          {activo ? 'ELEGIDA' : 'LIBRE'}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              <p className="mt-3 flex items-start gap-1.5 text-[11px] font-semibold leading-snug text-slate-500">
+                <Info size={13} className="mt-0.5 shrink-0" />
+                También puedes tocar tu plaza directamente en el mapa para ver dónde queda.
+              </p>
             </div>
 
-            {libres.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/15 px-4 py-8 text-center">
-                <Lock size={22} className="mx-auto text-slate-500" />
-                <p className="mt-2 text-sm font-bold text-slate-400">
-                  No hay plazas libres en {cfg.nombre}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">Elige otro nivel o libera un espacio.</p>
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-extrabold tracking-wide">MAPA 2D · PARA GUIARTE</h2>
+                <span className="rounded-full bg-white/5 px-2.5 py-1 text-[11px] font-extrabold text-slate-400">
+                  {cfg.nombre}
+                </span>
               </div>
-            ) : (
-              <div className="grid grid-cols-4 gap-2.5 sm:grid-cols-6 lg:grid-cols-8">
-                {libres.map((p) => {
-                  const activo = seleccion === p.id
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setSeleccion(p.id)}
-                      className={`flex flex-col items-center gap-1 rounded-xl border-2 px-1.5 py-3 text-center transition ${
-                        activo
-                          ? 'border-emerald-400 bg-emerald-500 text-white shadow-[0_10px_24px_-10px_rgba(16,185,129,0.9)]'
-                          : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:border-emerald-400 hover:bg-emerald-500/20'
-                      }`}
-                    >
-                      <span className="text-xs font-extrabold">{p.codigo}</span>
-                      <span className="text-[9px] font-extrabold tracking-wider">
-                        {activo ? 'ELEGIDA' : 'LIBRE'}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+              <PlanCard onPlaza={elegir} seleccion={seleccion} />
+            </div>
           </div>
 
           <div className="mt-6 border-t border-white/10 pt-5">

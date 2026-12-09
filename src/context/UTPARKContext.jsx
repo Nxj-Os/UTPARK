@@ -23,8 +23,8 @@ export function UTPARKProvider({ children }) {
   const [modalPlaza, setModalPlaza] = useState(null)
   const [ticket, setTicket] = useState(null)
   const [ticketVisible, setTicketVisible] = useState(false)
-  const [nivel, setNivelState] = useState('s2')
-  const [sector, setSector] = useState('AB')
+  const [nivel, setNivelState] = useState('exterior')
+  const [sector, setSector] = useState('A')
 
   const unsubRef = useRef(null)
   const procesandoRef = useRef(new Set())
@@ -88,7 +88,9 @@ export function UTPARKProvider({ children }) {
 
   const setNivel = useCallback((id) => {
     setNivelState(id)
-    setSector(id === 'motos' ? 'AD' : 'AB')
+    if (id === 'motos') setSector('AD')
+    else if (id === 'exterior') setSector('A')
+    else setSector('AB')
   }, [])
 
   const aplicarLocal = useCallback((id, datos) => {

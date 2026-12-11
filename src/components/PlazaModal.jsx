@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Clock, SquareParking, Timer, Trash2, X } from 'lucide-react'
+import { Clock, QrCode, Trash2, X } from 'lucide-react'
 import { useUTPARK } from '../context/UTPARKContext'
 import { configNivel } from '../data/plazas'
 import { EstadoPill, formatearCuenta } from './PlazaCell'
@@ -9,17 +9,22 @@ export default function PlazaModal() {
     modalPlaza,
     cerrarPlaza,
     plazas,
-    ocupar,
     apartar,
     liberar,
-    confirmarLlegada,
     cancelarReserva,
     ahora,
     miPlaza,
     setMiPlaza,
+    tickets,
+    abrirTicket,
   } = useUTPARK()
   const plaza = plazas.find((p) => p.id === modalPlaza)
   const [placa, setPlaca] = useState('ABC-123')
+  const ticketPlaza = plaza
+    ? tickets.find(
+        (t) => t.plazaId === plaza.id && (t.estado === 'reservado' || t.estado === 'ingresado'),
+      )
+    : null
 
   const liberarPlaza = () => {
     if (miPlaza === plaza.id) setMiPlaza(null)
@@ -106,29 +111,16 @@ export default function PlazaModal() {
               <button
                 type="button"
                 disabled={!placa.trim()}
-                onClick={() => {
-                  setMiPlaza(plaza.id)
-                  ocupar(plaza.id, placa.trim())
-                }}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-utp px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(200,16,46,0.7)] transition hover:bg-utp-dark disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <SquareParking size={18} />
-                Ocupar Inmediatamente
-              </button>
-
-              <button
-                type="button"
-                disabled={!placa.trim()}
                 onClick={() => apartar(plaza.id, placa.trim())}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3.5 text-sm font-bold text-amber-700 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(245,158,11,0.7)] transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Clock size={18} />
                 Apartar · Micro-Reserva (10 min)
               </button>
 
               <p className="text-center text-[11px] leading-snug text-slate-400">
-                La micro-reserva libera la plaza automáticamente si no confirmas tu llegada en 10
-                minutos.
+                Al apartar recibirás un <strong className="text-slate-500">QR de ingreso</strong>.
+                Escanéalo en el tótem de garita dentro de 10 minutos o la plaza se liberará sola.
               </p>
             </div>
           )}
@@ -180,17 +172,27 @@ export default function PlazaModal() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMiPlaza(plaza.id)
-                  confirmarLlegada(plaza.id)
-                }}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-utp px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(200,16,46,0.7)] transition hover:bg-utp-dark"
-              >
-                <Timer size={18} />
-                Confirmar Llegada (Check-in)
-              </button>
+              <div className="rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/70 px-4 py-3.5 text-center">
+                <p className="flex items-center justify-center gap-1.5 text-[10px] font-extrabold tracking-wider text-amber-600">
+                  <QrCode size={13} />
+                  CHECK-IN POR QR
+                </p>
+                <p className="mt-1 text-[12.5px] leading-snug text-amber-700">
+                  Presenta tu <strong>QR de ingreso</strong> en el tótem de garita para levantar la
+                  tranquera. El check-in solo se valida al escanear.
+                </p>
+              </div>
+
+              {ticketPlaza && (
+                <button
+                  type="button"
+                  onClick={() => abrirTicket(ticketPlaza.id)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-utp px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(200,16,46,0.7)] transition hover:bg-utp-dark"
+                >
+                  <QrCode size={18} />
+                  Ver QR de ingreso
+                </button>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <button

@@ -1,16 +1,29 @@
-import { Bell, CircleHelp, Gauge, LogOut, Map, User } from 'lucide-react'
+import { Bell, CircleHelp, Gauge, LogOut, Map, Ticket, User } from 'lucide-react'
 import { useUTPARK } from '../context/UTPARKContext'
 import { NIVELES } from '../data/plazas'
 import { NotificationBell, LogoUTPARK } from './Chrome'
 import PanelMiPlaza from './MiPlaza'
+import MiTicketPanel from './MiTicketPanel'
 import { calcularAforo } from './Metricas'
-import { formatearCuenta } from './PlazaCell'
 
-export function MobileTopBar() {
+export function MobileTopBar({ onTicket, hayTicket = false }) {
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-navy px-4 md:hidden">
       <LogoUTPARK pequeno />
-      <NotificationBell compacto />
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={onTicket}
+          aria-label="Mi Ticket"
+          className="relative rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+        >
+          <Ticket size={19} />
+          {hayTicket && (
+            <span className="absolute right-1 top-1 h-2.5 w-2.5 animate-pulse rounded-full bg-amber-400 ring-2 ring-navy" />
+          )}
+        </button>
+        <NotificationBell compacto />
+      </div>
     </header>
   )
 }
@@ -109,9 +122,6 @@ export function AforoGeneral({ oscuro = false }) {
 }
 
 export function MiCuenta({ onExplorar, onCerrarSesion }) {
-  const { ticket, ticketVisible, abrirTicket, plazas, ahora } = useUTPARK()
-  const plazaActiva = ticket ? plazas.find((p) => p.id === ticket.id) : null
-  const restante = ticket ? Math.max(0, ticket.expiraEn - ahora) : 0
 
   return (
     <div className="space-y-4">
@@ -152,56 +162,7 @@ export function MiCuenta({ onExplorar, onCerrarSesion }) {
       <PanelMiPlaza compacto />
 
       <div className="rounded-xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-extrabold text-navy">Ticket activo</h3>
-          {ticket && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-700">
-              {plazaActiva?.estado === 'reservado'
-                ? `RESERVA ${formatearCuenta(restante)}`
-                : 'OCUPADA'}
-            </span>
-          )}
-        </div>
-
-        {ticket ? (
-          <div className="mt-3 space-y-3">
-            <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3">
-              <div>
-                <p className="text-[10px] font-extrabold tracking-wider text-slate-400">
-                  PLAZA ASIGNADA
-                </p>
-                <p className="text-base font-extrabold text-navy">{ticket.codigo}</p>
-              </div>
-              <div className="text-right">
-                <p className="text-[10px] font-extrabold tracking-wider text-slate-400">PLACA</p>
-                <p className="text-base font-extrabold tracking-widest text-navy">
-                  {ticket.placa}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={abrirTicket}
-              disabled={!ticketVisible}
-              className="w-full rounded-xl bg-utp px-4 py-3 text-sm font-bold text-white transition hover:bg-utp-dark disabled:opacity-60"
-            >
-              {ticketVisible ? 'Ticket abierto en pantalla' : 'Ver ticket con QR'}
-            </button>
-          </div>
-        ) : (
-          <div className="mt-3">
-            <p className="text-sm text-slate-500">
-              No tienes reservas activas. aparta una plaza libre desde el mapa.
-            </p>
-            <button
-              type="button"
-              onClick={onExplorar}
-              className="mt-3 w-full rounded-xl border-2 border-line px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
-            >
-              Explorar plazas libres
-            </button>
-          </div>
-        )}
+        <MiTicketPanel onExplorar={onExplorar} />
       </div>
 
       <div className="flex items-center justify-between rounded-xl border border-line bg-white px-4 py-3 text-[11px] font-semibold text-slate-400">

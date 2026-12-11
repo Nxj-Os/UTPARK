@@ -2,6 +2,18 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Check, Info, TriangleAlert, X } from 'lucide-react'
 import { PLAZAS_BASE, codigoDe, generarPlazasUTP } from '../data/plazas'
 import { actualizarPlaza, inicializarPlazasUTP, suscribirPlazas } from '../services/firebase'
+import {
+  generarToken,
+  guardarTicket as guardarTicketServicio,
+  guardarTicketLocal,
+  nuevoIdTicket,
+  parsearQR,
+  qrDeIngreso,
+  qrDeSalida,
+  suscribirTickets,
+  suscribirTicketsLocal,
+} from '../services/tickets'
+import { leerSesion } from '../services/auth'
 
 const UTPARKContext = createContext(null)
 
@@ -21,7 +33,9 @@ export function UTPARKProvider({ children }) {
   const [ahora, setAhora] = useState(() => Date.now())
   const [toasts, setToasts] = useState([])
   const [modalPlaza, setModalPlaza] = useState(null)
-  const [ticket, setTicket] = useState(null)
+  const [ticketsDocs, setTicketsDocs] = useState([])
+  const [modoTickets, setModoTickets] = useState('cargando')
+  const [ticketId, setTicketId] = useState(null)
   const [ticketVisible, setTicketVisible] = useState(false)
   const [nivel, setNivelState] = useState('exterior')
   const [sector, setSector] = useState('A')
@@ -34,7 +48,16 @@ export function UTPARKProvider({ children }) {
   })
 
   const unsubRef = useRef(null)
+  const unsubTicketsRef = useRef(null)
   const procesandoRef = useRef(new Set())
+  const procesandoTicketsRef = useRef(new Set())
+  const usuario = useMemo(() => {
+    try {
+      return leerSesion()?.codigo ?? null
+    } catch {
+      return null
+    }
+  }, [])
 
   const notificar = useCallback((mensaje, tipo = 'exito') => {
     const id = ++toastSeq
@@ -87,6 +110,42 @@ export function UTPARKProvider({ children }) {
       }
     }
   }, [caerALocal, notificar])
+
+  useEffect(() => {
+    let cancelado = false
+    const conectarLocal = () => {
+      if (cancelado) return
+      setModoTickets('local')
+      if (unsubTicketsRef.current) unsubTicketsRef.current()
+      unsubTicketsRef.current = suscribirTicketsLocal((datos) => {
+        if (!cancelado) setTicketsDocs(datos)
+      })
+    }
+    try {
+      unsubTicketsRef.current = suscribirTickets(
+        (datos) => {
+          if (cancelado) return
+          setTicketsDocs(datos)
+          setModoTickets('firebase')
+        },
+        (error) => {
+          if (cancelado) return
+          console.warn('Firestore tickets:', error)
+          conectarLocal()
+        },
+      )
+    } catch (error) {
+      console.warn('Tickets:', error)
+      conectarLocal()
+    }
+    return () => {
+      cancelado = true
+      if (unsubTicketsRef.current) {
+        unsubTicketsRef.current()
+        unsubTicketsRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const t = setInterval(() => setAhora(Date.now()), 1000)
@@ -145,11 +204,95 @@ export function UTPARKProvider({ children }) {
     })
   }, [docs])
 
+  const tickets = useMemo(
+    () =>
+      ticketsDocs
+        .filter((t) => !t.usuario || !usuario || t.usuario === usuario)
+        .sort((a, b) => (b.creadoEn || 0) - (a.creadoEn || 0)),
+    [ticketsDocs, usuario],
+  )
+
+  const ticket = useMemo(
+    () => (ticketId ? tickets.find((t) => t.id === ticketId) ?? null : null),
+    [tickets, ticketId],
+  )
+
+  const ticketsRef = useRef(null)
   const ticketRef = useRef(null)
+
+  useEffect(() => {
+    ticketsRef.current = tickets
+  }, [tickets])
 
   useEffect(() => {
     ticketRef.current = ticket
   }, [ticket])
+
+  const caerTicketsALocal = useCallback(() => {
+    if (unsubTicketsRef.current) {
+      unsubTicketsRef.current()
+      unsubTicketsRef.current = null
+    }
+    setModoTickets('local')
+    try {
+      for (const t of ticketsRef.current || []) guardarTicketLocal(t)
+    } catch {
+      // sin storage disponible
+    }
+    unsubTicketsRef.current = suscribirTicketsLocal((datos) => setTicketsDocs(datos))
+  }, [])
+
+  const construirTicket = useCallback(
+    ({ plazaId, placa, estado, expiraEn = null }) => {
+      const id = nuevoIdTicket()
+      const token = generarToken()
+      return {
+        id,
+        plazaId,
+        codigo: codigoDe(plazaId),
+        nivel: plazaId.split('-')[0],
+        placa,
+        usuario,
+        estado,
+        token,
+        qrIngreso: qrDeIngreso(id, token),
+        qrSalida: qrDeSalida(id, token),
+        expiraEn,
+        creadoEn: Date.now(),
+        ingresoEn: estado === 'ingresado' ? Date.now() : null,
+        salidaEn: null,
+      }
+    },
+    [usuario],
+  )
+
+  const persistirTicket = useCallback(
+    async (t) => {
+      const actual = { ...t, actualizadoEn: Date.now() }
+      setTicketsDocs((prev) => {
+        const i = prev.findIndex((x) => x.id === actual.id)
+        if (i >= 0) {
+          const copia = [...prev]
+          copia[i] = { ...copia[i], ...actual }
+          return copia
+        }
+        return [...prev, actual]
+      })
+      if (modoTickets === 'firebase') {
+        try {
+          await guardarTicketServicio(actual)
+          return actual
+        } catch (error) {
+          console.warn('Firestore ticket write:', error)
+          caerTicketsALocal()
+          notificar('Firestore bloqueado. Tickets guardados en modo local.', 'error')
+        }
+      }
+      guardarTicketLocal(actual)
+      return actual
+    },
+    [modoTickets, caerTicketsALocal, notificar],
+  )
 
   const coleccionVacia = modo === 'firebase' && docs.length === 0
 
@@ -161,8 +304,7 @@ export function UTPARKProvider({ children }) {
     for (const p of expiradas) {
       if (procesandoRef.current.has(p.id)) continue
       procesandoRef.current.add(p.id)
-      if (ticketRef.current && ticketRef.current.id === p.id) {
-        setTicket(null)
+      if (ticketRef.current && ticketRef.current.plazaId === p.id) {
         setTicketVisible(false)
       }
       aplicar(p.id, { estado: 'libre', placa: '', expiraEn: null }).then((ok) => {
@@ -171,6 +313,21 @@ export function UTPARKProvider({ children }) {
       })
     }
   }, [ahora, plazas, modo, aplicar, notificar])
+
+  useEffect(() => {
+    if (modoTickets === 'cargando') return
+    const expirados = tickets.filter(
+      (t) => t.estado === 'reservado' && t.expiraEn && t.expiraEn <= ahora,
+    )
+    for (const t of expirados) {
+      if (procesandoTicketsRef.current.has(t.id)) continue
+      procesandoTicketsRef.current.add(t.id)
+      if (ticketRef.current && ticketRef.current.id === t.id) setTicketVisible(false)
+      persistirTicket({ ...t, estado: 'expirado' }).finally(() =>
+        procesandoTicketsRef.current.delete(t.id),
+      )
+    }
+  }, [ahora, tickets, modoTickets, persistirTicket])
 
   const cerrarToast = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), [])
 
@@ -193,7 +350,10 @@ export function UTPARKProvider({ children }) {
     if (!propia || propia.estado === 'libre') setMiPlaza(null)
   }, [plazas, miPlaza, setMiPlaza])
 
-  const abrirTicket = useCallback(() => setTicketVisible(true), [])
+  const abrirTicket = useCallback((id) => {
+    if (id) setTicketId(id)
+    setTicketVisible(true)
+  }, [])
   const cerrarTicket = useCallback(() => setTicketVisible(false), [])
 
   const ocupar = useCallback(
@@ -212,50 +372,112 @@ export function UTPARKProvider({ children }) {
       const ok = await aplicar(id, { estado: 'reservado', placa, expiraEn })
       setModalPlaza(null)
       if (!ok) return false
-      setTicket({ id, codigo: codigoDe(id), nivel: id.split('-')[0], placa, expiraEn })
+      const nuevo = construirTicket({ plazaId: id, placa, estado: 'reservado', expiraEn })
+      await persistirTicket(nuevo)
+      setTicketId(nuevo.id)
       setTicketVisible(true)
       notificar(`Reserva creada · ${codigoDe(id)} · 10 minutos`)
       return true
     },
-    [aplicar, notificar],
+    [aplicar, construirTicket, persistirTicket, notificar],
   )
 
   const liberar = useCallback(
     async (id) => {
       const ok = await aplicar(id, { estado: 'libre', placa: '', expiraEn: null })
-      if (ticket && ticket.id === id) {
-        setTicket(null)
-        setTicketVisible(false)
+      const t = (ticketsRef.current || []).find(
+        (x) => x.plazaId === id && (x.estado === 'reservado' || x.estado === 'ingresado'),
+      )
+      if (t) {
+        await persistirTicket({
+          ...t,
+          estado: t.estado === 'ingresado' ? 'salido' : 'cancelado',
+          salidaEn: t.estado === 'ingresado' ? Date.now() : (t.salidaEn ?? null),
+        })
       }
+      if (ticketRef.current && ticketRef.current.plazaId === id) setTicketVisible(false)
       setModalPlaza(null)
       if (ok) notificar(`Plaza ${codigoDe(id)} liberada`, 'info')
       return ok
     },
-    [aplicar, notificar, ticket],
+    [aplicar, notificar, persistirTicket],
   )
 
-  const confirmarLlegada = useCallback(
-    async (id) => {
-      const ok = await aplicar(id, { estado: 'ocupado', expiraEn: null })
-      setTicket(null)
-      setTicketVisible(false)
-      setModalPlaza(null)
-      if (ok) notificar(`Check-in confirmado · Plaza ${codigoDe(id)} ocupada`)
-      return ok
+  const registrarIngreso = useCallback(
+    async (datosQR) => {
+      const parsed = typeof datosQR === 'string' ? parsearQR(datosQR) : datosQR
+      if (!parsed) return { ok: false, error: 'Código QR no reconocido' }
+      if (parsed.tipo !== 'UTP-ING') return { ok: false, error: 'Este QR no es de ingreso' }
+      const t = (ticketsRef.current || []).find((x) => x.id === parsed.id)
+      if (!t) return { ok: false, error: 'Ticket no encontrado' }
+      if (t.token !== parsed.token) return { ok: false, error: 'Código QR inválido' }
+      if (t.estado === 'ingresado') return { ok: false, error: 'Este ticket ya registró ingreso' }
+      if (t.estado !== 'reservado') {
+        return {
+          ok: false,
+          error: t.estado === 'expirado' ? 'La reserva expiró' : 'Ticket no válido para ingreso',
+        }
+      }
+      if (t.expiraEn && t.expiraEn <= Date.now()) {
+        await persistirTicket({ ...t, estado: 'expirado' })
+        return { ok: false, error: 'La reserva expiró' }
+      }
+      const okPlaza = await aplicar(t.plazaId, {
+        estado: 'ocupado',
+        placa: t.placa,
+        expiraEn: null,
+      })
+      const actualizado = await persistirTicket({ ...t, estado: 'ingresado', ingresoEn: Date.now() })
+      setMiPlaza(t.plazaId)
+      setTicketId(t.id)
+      notificar(`Check-in QR · Plaza ${t.codigo} ocupada · ${t.placa}`)
+      return { ok: true, ticket: actualizado, okPlaza }
     },
-    [aplicar, notificar],
+    [aplicar, persistirTicket, notificar, setMiPlaza],
+  )
+
+  const registrarSalida = useCallback(
+    async (datosQR) => {
+      const parsed = typeof datosQR === 'string' ? parsearQR(datosQR) : datosQR
+      if (!parsed) return { ok: false, error: 'Código QR no reconocido' }
+      if (parsed.tipo !== 'UTP-SAL') return { ok: false, error: 'Este QR no es de salida' }
+      const t = (ticketsRef.current || []).find((x) => x.id === parsed.id)
+      if (!t) return { ok: false, error: 'Ticket no encontrado' }
+      if (t.token !== parsed.token) return { ok: false, error: 'Código QR inválido' }
+      if (t.estado === 'salido') return { ok: false, error: 'Este ticket ya salió' }
+      if (t.estado !== 'ingresado') return { ok: false, error: 'El ticket aún no registra ingreso' }
+      const ok = await liberar(t.plazaId)
+      if (!ok) return { ok: false, error: 'No se pudo liberar la plaza' }
+      const final = (ticketsRef.current || []).find((x) => x.id === t.id)
+      return { ok: true, ticket: final ?? { ...t, estado: 'salido' } }
+    },
+    [liberar],
+  )
+
+  const crearTicketIngresado = useCallback(
+    async (plazaId, placa) => {
+      const t = construirTicket({ plazaId, placa, estado: 'ingresado' })
+      await persistirTicket(t)
+      setTicketId(t.id)
+      setMiPlaza(plazaId)
+      return t
+    },
+    [construirTicket, persistirTicket, setMiPlaza],
   )
 
   const cancelarReserva = useCallback(
     async (id) => {
       const ok = await aplicar(id, { estado: 'libre', placa: '', expiraEn: null })
-      setTicket(null)
+      const t = (ticketsRef.current || []).find(
+        (x) => x.plazaId === id && (x.estado === 'reservado' || x.estado === 'ingresado'),
+      )
+      if (t) await persistirTicket({ ...t, estado: 'cancelado' })
       setTicketVisible(false)
       setModalPlaza(null)
       if (ok) notificar(`Reserva cancelada · Plaza ${codigoDe(id)} liberada`, 'info')
       return ok
     },
-    [aplicar, notificar],
+    [aplicar, notificar, persistirTicket],
   )
 
   const inicializar = useCallback(async () => {
@@ -302,13 +524,17 @@ export function UTPARKProvider({ children }) {
     abrirPlaza,
     cerrarPlaza,
     ticket,
+    tickets,
+    modoTickets,
     ticketVisible,
     abrirTicket,
     cerrarTicket,
     ocupar,
     apartar,
     liberar,
-    confirmarLlegada,
+    registrarIngreso,
+    registrarSalida,
+    crearTicketIngresado,
     cancelarReserva,
     inicializar,
     refrescar,

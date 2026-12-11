@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, BookOpen, CircleHelp, ExternalLink, LogOut, Mail, ShieldCheck, SquareParking } from 'lucide-react'
+import { Bell, BookOpen, CircleHelp, ExternalLink, LogOut, Mail, ShieldCheck, SquareParking, Ticket } from 'lucide-react'
 
 export const ALERTAS = [
   { id: 1, tipo: 'error', texto: 'Plaza B-04 liberada por vigilancia', tiempo: 'Hace 2 min' },
@@ -111,6 +111,7 @@ export function LogoUTPARK({ pequeno = false }) {
 
 const ITEMS_CAMPUS = [
   { id: 'estacionamiento', nombre: 'Estacionamiento', Icono: SquareParking },
+  { id: 'ticket', nombre: 'Mi Ticket', Icono: Ticket },
   { id: 'ayuda', nombre: 'Ayuda', Icono: CircleHelp },
 ]
 

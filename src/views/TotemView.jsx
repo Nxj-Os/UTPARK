@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Bike,
+  Camera,
   ChevronRight,
   Info,
+  List,
   Lock,
   LogIn,
   LogOut,
+  QrCode,
   SquareParking,
   Timer,
   Zap,
@@ -14,7 +17,8 @@ import { useUTPARK } from '../context/UTPARKContext'
 import { NIVELES, codigoDe, configNivel } from '../data/plazas'
 import { AforoGeneral } from '../components/Movil'
 import PlanCard from '../components/PlanCard'
-import QRSimulado from '../components/QRSimulado'
+import QRReal from '../components/QRReal'
+import CamaraEscaner from '../components/CamaraEscaner'
 import { calcularAforo } from '../components/Metricas'
 import { LogoUTPARK } from '../components/Chrome'
 
@@ -58,9 +62,6 @@ function PaseDigital({ pase, onNuevo }) {
         PASE DE INGRESO DIGITAL
       </p>
       <p className="mt-1 text-lg font-extrabold text-navy">UTPARK · UTP+class</p>
-      <div className="mt-4 rounded-2xl border border-line p-3">
-        <QRSimulado value={pase.codigo} size={176} className="mx-auto" />
-      </div>
       <p className="mt-4 text-3xl font-extrabold tracking-tight">{pase.plaza}</p>
       <p className="text-sm font-semibold text-slate-500">
         {pase.nivel} · Placa {pase.placa}
@@ -71,16 +72,21 @@ function PaseDigital({ pase, onNuevo }) {
         </span>
         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">{pase.hora}</span>
       </div>
-      <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-700">
-        TRANQUERA ABIERTA · VÁLIDO POR HOY
+      <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-700">
+        TRANQUERA ABIERTA · CHECK-IN REGISTRADO
       </p>
 
-      <div className="mt-4 rounded-2xl border-2 border-dashed border-line bg-slate-50 p-3">
-        <p className="text-[10px] font-extrabold tracking-[0.18em] text-slate-400">QR DE SALIDA</p>
-        <QRSimulado value={`SAL|${pase.plaza}|${pase.placa}`} size={104} className="mx-auto mt-2" />
-        <p className="mt-2 text-[11px] font-semibold leading-snug text-slate-500">
-          Guarda este código. Al retirarte, ingrésalo en el tótem (o escribe tu placa) para liberar
-          tu plaza de forma automática.
+      <div className="mt-4 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 p-3">
+        <p className="flex items-center justify-center gap-1.5 text-[10px] font-extrabold tracking-[0.18em] text-emerald-700">
+          <QrCode size={13} />
+          TU QR DE SALIDA
+        </p>
+        <div className="mt-2 rounded-xl bg-white p-2">
+          <QRReal value={pase.qrSalida} size={176} className="mx-auto" />
+        </div>
+        <p className="mt-2 text-[11px] font-semibold leading-snug text-emerald-800">
+          También quedó guardado en <strong>Mi Ticket</strong> de tu cuenta. Al retirarte,
+          escanéalo en el tótem para liberar tu plaza.
         </p>
       </div>
 
@@ -103,7 +109,7 @@ function PaseSalida({ pase, onNuevo }) {
       </p>
       <p className="mt-1 text-lg font-extrabold text-navy">UTPARK · UTP+class</p>
       <div className="mt-4 rounded-2xl border border-line p-3">
-        <QRSimulado value={pase.qr} size={176} className="mx-auto" />
+        <QRReal value={pase.qr} size={176} className="mx-auto" />
       </div>
       <p className="mt-4 text-3xl font-extrabold tracking-tight">{pase.plaza}</p>
       <p className="text-sm font-semibold text-slate-500">
@@ -140,13 +146,19 @@ export default function TotemView() {
     coleccionVacia,
     inicializar,
     notificar,
+    registrarIngreso,
+    registrarSalida,
+    crearTicketIngresado,
+    tickets,
   } = useUTPARK()
   const [seleccion, setSeleccion] = useState(null)
   const [placa, setPlaca] = useState('ABC-123')
   const [fase, setFase] = useState('sel')
   const [pase, setPase] = useState(null)
   const [modo, setModo] = useState('ingreso')
+  const [captura, setCaptura] = useState('qr')
   const [hallazgo, setHallazgo] = useState(null)
+  const ultimoProcesoRef = useRef(0)
 
   const cfg = configNivel(nivel)
   const libres = plazas.filter((p) => p.nivel === nivel && p.estado === 'libre')
@@ -169,18 +181,71 @@ export default function TotemView() {
   const confirmar = async () => {
     if (!seleccion) return
     setFase('abriendo')
-    await ocupar(seleccion, placa.trim() || 'ABC-123')
+    const placaFinal = placa.trim() || 'ABC-123'
+    await ocupar(seleccion, placaFinal)
     const codigoPlaza = codigoDe(seleccion)
+    const t = await crearTicketIngresado(seleccion, placaFinal)
     setTimeout(() => {
       setPase({
         codigo: `ING-${String(Date.now()).slice(-6)}`,
         plaza: codigoPlaza,
         nivel: cfg.nombre,
-        placa: placa.trim() || 'ABC-123',
+        placa: placaFinal,
+        qrSalida: t.qrSalida,
         hora: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
       })
       setFase('pase')
     }, 2100)
+  }
+
+  const manejarQR = async (texto) => {
+    const marca = Date.now()
+    if (marca - ultimoProcesoRef.current < 1500) return
+    ultimoProcesoRef.current = marca
+    try {
+      if (modo === 'ingreso') {
+        const r = await registrarIngreso(texto)
+        if (!r.ok) {
+          notificar(r.error, 'error')
+          return
+        }
+        const t = r.ticket
+        setFase('abriendo')
+        setTimeout(() => {
+          setPase({
+            codigo: `ING-${String(Date.now()).slice(-6)}`,
+            plaza: t.codigo,
+            nivel: configNivel(t.nivel).nombre,
+            placa: t.placa,
+            qrSalida: t.qrSalida,
+            hora: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+          })
+          setFase('pase')
+        }, 2100)
+      } else {
+        const r = await registrarSalida(texto)
+        if (!r.ok) {
+          notificar(r.error, 'error')
+          return
+        }
+        const t = r.ticket
+        setFase('abriendo')
+        setTimeout(() => {
+          setPase({
+            qr: t.qrSalida,
+            codigo: `SAL-${String(Date.now()).slice(-6)}`,
+            plaza: t.codigo,
+            nivel: configNivel(t.nivel).nombre,
+            placa: t.placa,
+            hora: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+          })
+          setFase('pase')
+        }, 2100)
+      }
+    } catch (error) {
+      console.warn('QR:', error)
+      notificar('No se pudo procesar el código QR', 'error')
+    }
   }
 
   const reiniciar = () => {
@@ -188,6 +253,7 @@ export default function TotemView() {
     setSeleccion(null)
     setPase(null)
     setHallazgo(null)
+    ultimoProcesoRef.current = 0
   }
 
   const cambiarModo = (m) => {
@@ -204,11 +270,14 @@ export default function TotemView() {
       nivel: hallazgo.nivel,
       placa: hallazgo.placa || 'Sin placa',
     }
+    const tActivo = (tickets || []).find(
+      (x) => x.plazaId === datos.id && (x.estado === 'ingresado' || x.estado === 'reservado'),
+    )
     setFase('abriendo')
     await liberar(datos.id)
     setTimeout(() => {
       setPase({
-        qr: `SAL|${datos.codigo}|${datos.placa}`,
+        qr: tActivo?.qrSalida || `UTP-OK|${datos.codigo}`,
         codigo: `SAL-${String(Date.now()).slice(-6)}`,
         plaza: datos.codigo,
         nivel: configNivel(datos.nivel).nombre,
@@ -325,6 +394,66 @@ export default function TotemView() {
         {modo === 'ingreso' ? (
         <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.04] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-xl border border-white/10 bg-black/20 p-1.5">
+              <button
+                type="button"
+                onClick={() => setCaptura('qr')}
+                aria-pressed={captura === 'qr'}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                  captura === 'qr'
+                    ? 'bg-emerald-500 text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.8)]'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <Camera size={15} />
+                ESCANEAR QR
+              </button>
+              <button
+                type="button"
+                onClick={() => setCaptura('manual')}
+                aria-pressed={captura === 'manual'}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                  captura === 'manual'
+                    ? 'bg-white/10 text-white'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <List size={15} />
+                REGISTRO MANUAL
+              </button>
+            </div>
+            <p className="text-[11px] font-extrabold tracking-[0.16em] text-slate-500">
+              {captura === 'qr' ? 'CHECK-IN POR CÁMARA' : 'SELECCIÓN MANUAL DE PLAZA'}
+            </p>
+          </div>
+
+          {captura === 'qr' ? (
+            <div className="mt-5 grid gap-5 lg:grid-cols-2">
+              <div>
+                <h2 className="text-sm font-extrabold tracking-wide">1 · ESCANEA TU QR DE INGRESO</h2>
+                <div className="mt-4 max-w-md">
+                  <CamaraEscaner activo={fase === 'sel'} onEscaneado={manejarQR} />
+                </div>
+                <p className="mt-3 flex items-start gap-1.5 text-[11px] font-semibold leading-snug text-slate-400">
+                  <Info size={13} className="mt-0.5 shrink-0" />
+                  Abre <strong className="text-slate-300">Mi Ticket</strong> en tu cuenta y muestra
+                  el QR de ingreso. Al validarlo, la tranquera se levantará y recibirás tu QR de
+                  salida.
+                </p>
+              </div>
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-extrabold tracking-wide">MAPA 2D · DEL CAMPUS</h2>
+                  <span className="rounded-full bg-white/5 px-2.5 py-1 text-[11px] font-extrabold text-slate-400">
+                    {cfg.nombre}
+                  </span>
+                </div>
+                <PlanCard />
+              </div>
+            </div>
+          ) : (
+          <>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-extrabold tracking-wide">1 · ELIGE EL NIVEL</h2>
             <div className="flex flex-wrap gap-2">
               {NIVELES.map((n) => {
@@ -459,15 +588,48 @@ export default function TotemView() {
               <Timer size={13} /> El pase digital se genera al confirmar · Válido solo para hoy
             </p>
           </div>
+          </>
+          )}
         </div>
         ) : (
         <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.04] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-extrabold tracking-wide">1 · PRESENTA TU QR DE SALIDA</h2>
+            <div className="inline-flex rounded-xl border border-white/10 bg-black/20 p-1.5">
+              <button
+                type="button"
+                onClick={() => setCaptura('qr')}
+                aria-pressed={captura === 'qr'}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                  captura === 'qr'
+                    ? 'bg-emerald-500 text-white shadow-[0_8px_20px_-8px_rgba(16,185,129,0.8)]'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <Camera size={15} />
+                ESCANEAR QR
+              </button>
+              <button
+                type="button"
+                onClick={() => setCaptura('manual')}
+                aria-pressed={captura === 'manual'}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                  captura === 'manual'
+                    ? 'bg-white/10 text-white'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <List size={15} />
+                LISTA MANUAL
+              </button>
+            </div>
             <span className="rounded-full bg-sky-500/15 px-2.5 py-1 text-[11px] font-extrabold text-sky-400">
               {ocupadas.length} plazas activas
             </span>
           </div>
+
+          <h2 className="mt-4 text-sm font-extrabold tracking-wide">
+            {captura === 'qr' ? '1 · ESCANEA TU QR DE SALIDA' : '1 · SELECCIONA TU PLAZA'}
+          </h2>
 
           {hallazgo ? (
             <div className="mt-5 rounded-2xl border-2 border-emerald-400/40 bg-emerald-500/10 p-4">
@@ -521,22 +683,42 @@ export default function TotemView() {
             </div>
           ) : (
             <>
-              <div className="mt-5 flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-white/15 bg-black/20 px-5 py-7">
-                <div className="relative h-32 w-32 overflow-hidden rounded-xl border-2 border-emerald-400/50 bg-emerald-500/5">
-                  <span className="absolute left-2 top-2 h-5 w-5 border-l-2 border-t-2 border-emerald-400" />
-                  <span className="absolute right-2 top-2 h-5 w-5 border-r-2 border-t-2 border-emerald-400" />
-                  <span className="absolute bottom-2 left-2 h-5 w-5 border-b-2 border-l-2 border-emerald-400" />
-                  <span className="absolute bottom-2 right-2 h-5 w-5 border-b-2 border-r-2 border-emerald-400" />
-                  <span className="scanline absolute left-3 right-3 top-2 h-0.5 rounded-full bg-emerald-400 shadow-[0_0_14px_3px_rgba(52,211,153,0.65)]" />
+              {captura === 'qr' ? (
+                <div className="mt-5 max-w-md">
+                  <CamaraEscaner activo={fase === 'sel'} onEscaneado={manejarQR} />
+                  <p className="mt-3 flex items-start gap-1.5 text-[11px] font-semibold leading-snug text-slate-400">
+                    <Info size={13} className="mt-0.5 shrink-0" />
+                    Muestra el <strong className="text-slate-300">QR de salida</strong> de
+                    <strong className="text-slate-300"> Mi Ticket</strong> o de tu pase. Si no
+                    puedes escanearlo, usa la lista de abajo.
+                  </p>
                 </div>
-                <p className="text-sm font-extrabold tracking-wide text-white">
-                  ESPERANDO TU QR DE SALIDA…
-                </p>
-                <p className="max-w-md text-center text-[11.5px] font-semibold leading-snug text-slate-400">
-                  Acerca el código de tu pase de salida al lector de la garita. Si no puedes
-                  escanearlo, toca tu plaza en la lista de abajo.
-                </p>
-              </div>
+              ) : (
+                <div className="mt-5 flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-white/15 bg-black/20 px-5 py-7">
+                  <div className="relative h-32 w-32 overflow-hidden rounded-xl border-2 border-emerald-400/50 bg-emerald-500/5">
+                    <span className="absolute left-2 top-2 h-5 w-5 border-l-2 border-t-2 border-emerald-400" />
+                    <span className="absolute right-2 top-2 h-5 w-5 border-r-2 border-t-2 border-emerald-400" />
+                    <span className="absolute bottom-2 left-2 h-5 w-5 border-b-2 border-l-2 border-emerald-400" />
+                    <span className="absolute bottom-2 right-2 h-5 w-5 border-b-2 border-r-2 border-emerald-400" />
+                    <span className="scanline absolute left-3 right-3 top-2 h-0.5 rounded-full bg-emerald-400 shadow-[0_0_14px_3px_rgba(52,211,153,0.65)]" />
+                  </div>
+                  <p className="text-sm font-extrabold tracking-wide text-white">
+                    SELECCIONA TU PLAZA EN LA LISTA
+                  </p>
+                  <p className="max-w-md text-center text-[11.5px] font-semibold leading-snug text-slate-400">
+                    Toca tu plaza ocupada para confirmar la salida. También puedes activar la
+                    cámara para escanear tu QR.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCaptura('qr')}
+                    className="mt-1 flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-400 transition hover:bg-emerald-500/25"
+                  >
+                    <Camera size={14} />
+                    Usar cámara QR
+                  </button>
+                </div>
+              )}
 
               <div className="mt-5 border-t border-white/10 pt-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

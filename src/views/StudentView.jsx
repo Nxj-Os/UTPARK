@@ -13,6 +13,7 @@ import {
 import { AvisoConduccion, LevelSelectBar, LevelsPanel } from '../components/Niveles'
 import AyudaPanel from '../components/Ayuda'
 import PanelMiPlaza from '../components/MiPlaza'
+import MiTicketPanel from '../components/MiTicketPanel'
 import PlanCard from '../components/PlanCard'
 import { AforoGeneral, BottomNav, MiCuenta, MobileTopBar } from '../components/Movil'
 
@@ -47,12 +48,28 @@ function EncabezadoEscritorio() {
   )
 }
 
-function ContenidoEscritorio({ seccion }) {
+function ContenidoEscritorio({ seccion, onSeccion }) {
   const { nivel, refrescar, coleccionVacia } = useUTPARK()
   const esMoto = nivel === 'motos'
   const esAyuda = seccion === 'ayuda'
+  const esTicket = seccion === 'ticket'
 
   if (esAyuda) return <AyudaPanel />
+
+  if (esTicket) {
+    return (
+      <div className="mx-auto w-full max-w-[900px] px-6 py-6 xl:px-8">
+        <nav className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500">
+          <span>Mi campus</span>
+          <ChevronRight size={13} className="text-slate-300" />
+          <span className="font-bold text-navy">Mi Ticket</span>
+        </nav>
+        <div className="mt-4">
+          <MiTicketPanel onExplorar={() => onSeccion?.('estacionamiento')} />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1400px] px-6 py-6 xl:px-8">
@@ -198,11 +215,15 @@ function ContenidoMovil({ tab, onTab, onCerrarSesion }) {
 export default function StudentView({ onCerrarSesion }) {
   const [tab, setTab] = useState('mapa')
   const [seccion, setSeccion] = useState('estacionamiento')
+  const { tickets } = useUTPARK()
+  const hayTicketActivo = tickets.some(
+    (t) => t.estado === 'reservado' || t.estado === 'ingresado',
+  )
 
   return (
     <>
       <div className="flex h-screen flex-col overflow-hidden md:hidden">
-        <MobileTopBar />
+        <MobileTopBar onTicket={() => setTab('cuenta')} hayTicket={hayTicketActivo} />
         <main className="flex-1 overflow-y-auto bg-canvas pb-24">
           <ContenidoMovil tab={tab} onTab={setTab} onCerrarSesion={onCerrarSesion} />
         </main>
@@ -218,7 +239,7 @@ export default function StudentView({ onCerrarSesion }) {
             onCerrarSesion={onCerrarSesion}
           />
           <main className="min-w-0 flex-1 overflow-y-auto bg-canvas">
-            <ContenidoEscritorio seccion={seccion} />
+            <ContenidoEscritorio seccion={seccion} onSeccion={setSeccion} />
           </main>
         </div>
       </div>

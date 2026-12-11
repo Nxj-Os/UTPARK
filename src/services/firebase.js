@@ -23,6 +23,7 @@ const app = initializeApp(firebaseConfig)
 const db = getFirestore(app)
 
 export const COLLECCION_PLAZAS = 'plazas'
+export const COLLECCION_TICKETS = 'tickets'
 
 export function suscribirPlazas(onDatos, onError) {
   return onSnapshot(
@@ -41,6 +42,27 @@ export async function actualizarPlaza(id, datos) {
   await setDoc(
     doc(db, COLLECCION_PLAZAS, id),
     { ...datos, actualizadoEn: Date.now() },
+    { merge: true },
+  )
+}
+
+export function suscribirTickets(onDatos, onError) {
+  return onSnapshot(
+    collection(db, COLLECCION_TICKETS),
+    (snapshot) => {
+      const tickets = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+      onDatos(tickets)
+    },
+    (error) => {
+      if (onError) onError(error)
+    },
+  )
+}
+
+export async function guardarTicket(ticket) {
+  await setDoc(
+    doc(db, COLLECCION_TICKETS, ticket.id),
+    { ...ticket, actualizadoEn: Date.now() },
     { merge: true },
   )
 }

@@ -270,15 +270,16 @@ export default function AyudaPanel() {
                   <li className="flex gap-2">
                     <span className="text-red-500">•</span>
                     <span>
-                      <b>Ocupar</b>: marca la plaza como ocupada con tu placa, cuando ya estés
-                      estacionado.
+                      <b>Check-in</b>: al apartar recibes un QR; escanéalo en el tótem para marcar
+                      la plaza como ocupada con tu placa.
                     </span>
                   </li>
                   <li className="flex gap-2">
                     <span className="text-emerald-600">•</span>
                     <span>
-                      <b>Liberar</b>: deja la plaza disponible para los demás. Úsala siempre al
-                      retirarte.
+                      <b>Liberar</b>: deja la plaza disponible. Solo puedes liberarla si es de{' '}
+                      <b>tu vehículo</b> (una plaza activa por coche); en el tótem liberas con tu
+                      QR de salida o con el código de tu placa.
                     </span>
                   </li>
                 </ul>

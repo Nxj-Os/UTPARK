@@ -26,6 +26,18 @@ export default function PlazaModal() {
       )
     : null
 
+  // ¿Esta plaza (o reserva) me corresponde a mí y a mi coche?
+  const misActivos = tickets.filter((t) => t.estado === 'reservado' || t.estado === 'ingresado')
+  const esMia = !!ticketPlaza || (!!plaza && miPlaza === plaza.id)
+  const placaPropia =
+    ticketPlaza?.placa ||
+    misActivos[0]?.placa ||
+    (miPlaza ? plazas.find((p) => p.id === miPlaza)?.placa : '') ||
+    ''
+  const placaEnPlaza = (plaza?.placa || '').trim().toUpperCase()
+  const placaMia = placaPropia.trim().toUpperCase()
+  const duplicadoConOtro = !esMia && !!placaEnPlaza && !!placaMia && placaEnPlaza === placaMia
+
   const liberarPlaza = () => {
     if (miPlaza === plaza.id) setMiPlaza(null)
     liberar(plaza.id)
@@ -144,72 +156,108 @@ export default function PlazaModal() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={liberarPlaza}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"
-              >
-                <Trash2 size={17} />
-                Liberar Plaza
-              </button>
+              {esMia ? (
+                <button
+                  type="button"
+                  onClick={liberarPlaza}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100"
+                >
+                  <Trash2 size={17} />
+                  Liberar Plaza
+                </button>
+              ) : duplicadoConOtro ? (
+                <div className="rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3.5 text-center">
+                  <p className="text-[10px] font-extrabold tracking-wider text-amber-600">
+                    OCUPADO · CON OTRO USUARIO
+                  </p>
+                  <p className="mt-1.5 text-[12.5px] leading-snug text-amber-700">
+                    Tu placa <strong>{plaza.placa}</strong> también aparece en el sistema, pero esta
+                    plaza corresponde a otro usuario. Solo hay una plaza activa por coche.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-line bg-slate-50 px-4 py-3.5 text-center">
+                  <p className="text-[10px] font-extrabold tracking-wider text-slate-500">
+                    PLAZA DE OTRO USUARIO
+                  </p>
+                  <p className="mt-1.5 text-[12.5px] leading-snug text-slate-600">
+                    Solo el dueño del vehículo puede liberarla. Para retirarte, usa tu QR de salida
+                    en el tótem de garita.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
           {plaza.estado === 'reservado' && (
             <div className="mt-5 space-y-4">
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-center">
-                <p className="text-[10px] font-extrabold tracking-wider text-amber-600">
-                  RESERVA ACTIVA · PLACA {plaza.placa || '—'}
-                </p>
-                <p className="mt-1 text-4xl font-extrabold tabular-nums tracking-tight text-amber-700">
-                  {formatearCuenta(restante)}
-                </p>
-                <div className="mx-auto mt-2 h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-amber-200">
-                  <div
-                    className="h-full rounded-full bg-amber-500 transition-all duration-1000"
-                    style={{ width: `${Math.max(0, Math.min(100, (restante / 600000) * 100))}%` }}
-                  />
-                </div>
-              </div>
+              {ticketPlaza ? (
+                <>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-center">
+                    <p className="text-[10px] font-extrabold tracking-wider text-amber-600">
+                      RESERVA ACTIVA · PLACA {plaza.placa || '—'}
+                    </p>
+                    <p className="mt-1 text-4xl font-extrabold tabular-nums tracking-tight text-amber-700">
+                      {formatearCuenta(restante)}
+                    </p>
+                    <div className="mx-auto mt-2 h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-amber-200">
+                      <div
+                        className="h-full rounded-full bg-amber-500 transition-all duration-1000"
+                        style={{ width: `${Math.max(0, Math.min(100, (restante / 600000) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
 
-              <div className="rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/70 px-4 py-3.5 text-center">
-                <p className="flex items-center justify-center gap-1.5 text-[10px] font-extrabold tracking-wider text-amber-600">
-                  <QrCode size={13} />
-                  CHECK-IN POR QR
-                </p>
-                <p className="mt-1 text-[12.5px] leading-snug text-amber-700">
-                  Presenta tu <strong>QR de ingreso</strong> en el tótem de garita para levantar la
-                  tranquera. El check-in solo se valida al escanear.
-                </p>
-              </div>
+                  <div className="rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/70 px-4 py-3.5 text-center">
+                    <p className="flex items-center justify-center gap-1.5 text-[10px] font-extrabold tracking-wider text-amber-600">
+                      <QrCode size={13} />
+                      CHECK-IN POR QR
+                    </p>
+                    <p className="mt-1 text-[12.5px] leading-snug text-amber-700">
+                      Presenta tu <strong>QR de ingreso</strong> en el tótem de garita para levantar
+                      la tranquera. El check-in solo se valida al escanear.
+                    </p>
+                  </div>
 
-              {ticketPlaza && (
-                <button
-                  type="button"
-                  onClick={() => abrirTicket(ticketPlaza.id)}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-utp px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(200,16,46,0.7)] transition hover:bg-utp-dark"
-                >
-                  <QrCode size={18} />
-                  Ver QR de ingreso
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => abrirTicket(ticketPlaza.id)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-utp px-4 py-3.5 text-sm font-bold text-white shadow-[0_10px_24px_-10px_rgba(200,16,46,0.7)] transition hover:bg-utp-dark"
+                  >
+                    <QrCode size={18} />
+                    Ver QR de ingreso
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => cancelarReserva(plaza.id)}
+                      className="rounded-xl border-2 border-line px-3 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
+                    >
+                      Cancelar Reserva
+                    </button>
+                    <button
+                      type="button"
+                      onClick={liberarPlaza}
+                      className="rounded-xl border-2 border-emerald-500 px-3 py-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50"
+                    >
+                      Liberar Plaza
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-center">
+                    <p className="text-[10px] font-extrabold tracking-wider text-amber-600">
+                      RESERVADA · PLACA {plaza.placa || '—'}
+                    </p>
+                    <p className="mt-1.5 text-[12.5px] leading-snug text-amber-700">
+                      Reservada por <strong>otro usuario</strong>: solo su dueño puede hacer check-in
+                      con su QR o cancelarla.
+                    </p>
+                  </div>
+                </>
               )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => cancelarReserva(plaza.id)}
-                  className="rounded-xl border-2 border-line px-3 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
-                >
-                  Cancelar Reserva
-                </button>
-                <button
-                  type="button"
-                  onClick={liberarPlaza}
-                  className="rounded-xl border-2 border-emerald-500 px-3 py-3 text-sm font-bold text-emerald-700 transition hover:bg-emerald-50"
-                >
-                  Liberar Plaza
-                </button>
-              </div>
             </div>
           )}
         </div>

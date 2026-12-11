@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   QrCode,
+  Search,
   SquareParking,
   Timer,
   Zap,
@@ -149,10 +150,12 @@ export default function TotemView() {
     registrarIngreso,
     registrarSalida,
     crearTicketIngresado,
+    buscarPlacaActiva,
     tickets,
   } = useUTPARK()
   const [seleccion, setSeleccion] = useState(null)
   const [placa, setPlaca] = useState('ABC-123')
+  const [placaSalida, setPlacaSalida] = useState('')
   const [fase, setFase] = useState('sel')
   const [pase, setPase] = useState(null)
   const [modo, setModo] = useState('ingreso')
@@ -180,8 +183,16 @@ export default function TotemView() {
 
   const confirmar = async () => {
     if (!seleccion) return
-    setFase('abriendo')
     const placaFinal = placa.trim() || 'ABC-123'
+    const conflicto = buscarPlacaActiva(placaFinal)
+    if (conflicto) {
+      notificar(
+        `La placa ${placaFinal} ya tiene la plaza ${conflicto.codigo} activa · una plaza por coche`,
+        'error',
+      )
+      return
+    }
+    setFase('abriendo')
     await ocupar(seleccion, placaFinal)
     const codigoPlaza = codigoDe(seleccion)
     const t = await crearTicketIngresado(seleccion, placaFinal)
@@ -253,7 +264,25 @@ export default function TotemView() {
     setSeleccion(null)
     setPase(null)
     setHallazgo(null)
+    setPlacaSalida('')
     ultimoProcesoRef.current = 0
+  }
+
+  // Salida manual: solo se libera la plaza que corresponde al código de placa escrito.
+  const buscarPlacaSalida = () => {
+    const cod = placaSalida.trim().toUpperCase()
+    if (!cod) {
+      notificar('Escribe el código de tu placa', 'error')
+      return
+    }
+    const p = plazas.find(
+      (x) => x.estado !== 'libre' && (x.placa || '').trim().toUpperCase() === cod,
+    )
+    if (!p) {
+      notificar(`No hay plazas activas con la placa ${cod}`, 'error')
+      return
+    }
+    setHallazgo(p)
   }
 
   const cambiarModo = (m) => {
@@ -628,7 +657,7 @@ export default function TotemView() {
           </div>
 
           <h2 className="mt-4 text-sm font-extrabold tracking-wide">
-            {captura === 'qr' ? '1 · ESCANEA TU QR DE SALIDA' : '1 · SELECCIONA TU PLAZA'}
+            {captura === 'qr' ? '1 · ESCANEA TU QR DE SALIDA' : '1 · ESCRIBE EL CÓDIGO DE TU PLACA'}
           </h2>
 
           {hallazgo ? (
@@ -690,74 +719,38 @@ export default function TotemView() {
                     <Info size={13} className="mt-0.5 shrink-0" />
                     Muestra el <strong className="text-slate-300">QR de salida</strong> de
                     <strong className="text-slate-300"> Mi Ticket</strong> o de tu pase. Si no
-                    puedes escanearlo, usa la lista de abajo.
+                    puedes escanearlo, usa la búsqueda por placa.
                   </p>
                 </div>
               ) : (
-                <div className="mt-5 flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-white/15 bg-black/20 px-5 py-7">
-                  <div className="relative h-32 w-32 overflow-hidden rounded-xl border-2 border-emerald-400/50 bg-emerald-500/5">
-                    <span className="absolute left-2 top-2 h-5 w-5 border-l-2 border-t-2 border-emerald-400" />
-                    <span className="absolute right-2 top-2 h-5 w-5 border-r-2 border-t-2 border-emerald-400" />
-                    <span className="absolute bottom-2 left-2 h-5 w-5 border-b-2 border-l-2 border-emerald-400" />
-                    <span className="absolute bottom-2 right-2 h-5 w-5 border-b-2 border-r-2 border-emerald-400" />
-                    <span className="scanline absolute left-3 right-3 top-2 h-0.5 rounded-full bg-emerald-400 shadow-[0_0_14px_3px_rgba(52,211,153,0.65)]" />
+                <div className="mt-5 max-w-md rounded-2xl border-2 border-dashed border-white/15 bg-black/20 px-5 py-6">
+                  <p className="text-[10px] font-extrabold tracking-wider text-slate-500">
+                    PLACA DEL VEHÍCULO
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    <input
+                      value={placaSalida}
+                      onChange={(e) => setPlacaSalida(e.target.value.toUpperCase())}
+                      maxLength={10}
+                      placeholder="ABC-123"
+                      className="w-44 rounded-xl border border-white/15 bg-navy px-4 py-3 text-lg font-extrabold tracking-widest text-white outline-none transition focus:border-utp focus:ring-2 focus:ring-utp/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={buscarPlacaSalida}
+                      className="flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(16,185,129,0.7)] transition hover:bg-emerald-600"
+                    >
+                      <Search size={16} />
+                      Buscar plaza
+                    </button>
                   </div>
-                  <p className="text-sm font-extrabold tracking-wide text-white">
-                    SELECCIONA TU PLAZA EN LA LISTA
+                  <p className="mt-3 flex items-start gap-1.5 text-[11px] font-semibold leading-snug text-slate-400">
+                    <Info size={13} className="mt-0.5 shrink-0" />
+                    Escribe la placa exacta de tu vehículo. Solo podrás liberar la plaza que le
+                    corresponde a ese coche.
                   </p>
-                  <p className="max-w-md text-center text-[11.5px] font-semibold leading-snug text-slate-400">
-                    Toca tu plaza ocupada para confirmar la salida. También puedes activar la
-                    cámara para escanear tu QR.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setCaptura('qr')}
-                    className="mt-1 flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-400 transition hover:bg-emerald-500/25"
-                  >
-                    <Camera size={14} />
-                    Usar cámara QR
-                  </button>
                 </div>
               )}
-
-              <div className="mt-5 border-t border-white/10 pt-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-extrabold tracking-wide">
-                  O TOCA TU PLAZA EN LA LISTA
-                </h2>
-                <span className="rounded-full bg-white/5 px-2.5 py-1 text-[11px] font-extrabold text-slate-400">
-                  Solo plazas activas
-                </span>
-              </div>
-
-              {ocupadas.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/15 px-4 py-8 text-center">
-                  <Lock size={22} className="mx-auto text-slate-500" />
-                  <p className="mt-2 text-sm font-bold text-slate-400">
-                    No hay plazas ocupadas en este momento
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">Todo el estacionamiento está libre.</p>
-                </div>
-              ) : (
-                <div className="max-h-60 overflow-y-auto pr-1">
-                  <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-7">
-                    {ocupadas.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setHallazgo(p)}
-                        className="flex flex-col items-center gap-0.5 rounded-xl border-2 border-amber-500/40 bg-amber-500/10 px-1.5 py-2.5 text-center transition hover:border-amber-400 hover:bg-amber-500/20"
-                      >
-                        <span className="text-xs font-extrabold text-amber-300">{p.codigo}</span>
-                        <span className="max-w-full truncate text-[9px] font-extrabold tracking-wider text-amber-400/70">
-                          {p.placa || '—'}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
             </>
           )}
         </div>

@@ -163,6 +163,12 @@ async function main() {
   await sleep(5000)
   await asegurarSesion(ws)
   await sleep(2500)
+  // esperar el snapshot inicial de Firestore (plazas ocupadas visibles)
+  await esperar(
+    ws,
+    `Array.from(document.querySelectorAll('[aria-label^="Plaza "]')).some(x => /ocupado|ocupada/i.test(x.getAttribute('aria-label') || ''))`,
+    8000,
+  )
 
   check(
     'Vista estudiante renderiza',
@@ -212,6 +218,65 @@ async function main() {
     'Modal no ofrece ocupar directo',
     (await evaluar(ws, `!document.body.innerText.includes('Ocupar Inmediatamente')`)) === true,
   )
+
+  // placa duplicada: bloqueada si esa placa ya tiene una plaza activa
+  const placaExistente = await evaluar(
+    ws,
+    `(() => {
+      const t = JSON.parse(localStorage.getItem('utpark.tickets') || '[]').find(x => x.estado === 'reservado' || x.estado === 'ingresado')
+      return t ? (t.placa || '') : ''
+    })()`,
+  )
+  if (placaExistente) {
+    await evaluar(
+      ws,
+      `(() => {
+        const input = Array.from(document.querySelectorAll('input')).find(i => i.offsetParent && i.placeholder === 'ABC-123')
+        if (!input) return 'SIN_INPUT'
+        const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        set.call(input, ${JSON.stringify(placaExistente)})
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        return 'OK'
+      })()`,
+    )
+    await sleep(300)
+    await evaluar(
+      ws,
+      `(() => {
+        const b = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && /Micro-Reserva/.test(x.textContent))
+        if (!b) return 'SIN_BTN'
+        b.click(); return 'OK'
+      })()`,
+    )
+    const bloqueado = await esperar(ws, `document.body.innerText.includes('ya tiene la plaza')`, 5000)
+    check('Apartar bloqueado con placa ya activa', bloqueado.ok, `${placaExistente} (${bloqueado.ms}ms)`)
+    await evaluar(
+      ws,
+      `(() => {
+        const b = Array.from(document.querySelectorAll('[aria-label="Cerrar"]')).find(x => x.closest('.toast-in'))
+        if (b) b.click()
+        return !!b
+      })()`,
+    )
+    await sleep(300)
+  } else {
+    check('Apartar bloqueado con placa ya activa', true, 'sin placas activas previas')
+  }
+
+  // placa fresca para la reserva de este turno
+  const placaNueva = 'UTO-' + String(Date.now()).slice(-5)
+  await evaluar(
+    ws,
+    `(() => {
+      const input = Array.from(document.querySelectorAll('input')).find(i => i.offsetParent && i.placeholder === 'ABC-123')
+      if (!input) return 'SIN_INPUT'
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      set.call(input, ${JSON.stringify(placaNueva)})
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return 'OK'
+    })()`,
+  )
+  await sleep(300)
 
   // micro-reserva → QR de ingreso real
   const reservar = await clicSi(
@@ -297,6 +362,45 @@ async function main() {
       `document.body.innerText.includes('PENDIENTE DE INGRESO') || document.body.innerText.includes('PENDIENTE DE SALIDA')`,
     )) === true,
   )
+
+  // plaza ocupada ajena: sin opción de liberar
+  const abrirOcupada = await evaluar(
+    ws,
+    `(() => {
+      const mias = JSON.parse(localStorage.getItem('utpark.tickets') || '[]')
+        .filter(t => t.estado === 'reservado' || t.estado === 'ingresado')
+        .map(t => t.codigo)
+      const miPlazaId = localStorage.getItem('utpark.miPlaza')
+      if (miPlazaId) mias.push(miPlazaId.split('-').slice(1).join('-'))
+      const celdas = Array.from(document.querySelectorAll('[aria-label^="Plaza "]'))
+      const b = celdas.find(x => {
+        const lab = x.getAttribute('aria-label') || ''
+        return /ocupado|ocupada/i.test(lab) && !mias.some(c => c && lab.includes(c))
+      })
+      if (!b) return 'SIN_OCUPADA'
+      b.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      return 'OK:' + (b.getAttribute('aria-label') || '').slice(0, 26)
+    })()`,
+  )
+  const ocupadaInfo = await esperar(
+    ws,
+    `document.body.innerText.includes('PLAZA DE OTRO USUARIO') || document.body.innerText.includes('CON OTRO USUARIO')`,
+    6000,
+  )
+  check('Plaza ocupada ajena muestra aviso', ocupadaInfo.ok, `${abrirOcupada} (${ocupadaInfo.ms}ms)`)
+  check(
+    'Sin "Liberar Plaza" en plaza ajena',
+    (await evaluar(ws, `!document.body.innerText.includes('Liberar Plaza')`)) === true,
+  )
+  await evaluar(
+    ws,
+    `(() => {
+      const b = document.querySelector('[role="dialog"] [aria-label="Cerrar"]')
+      if (b) b.click()
+      return !!b
+    })()`,
+  )
+  await sleep(400)
 
   // ---------- TÓTEM ----------
   await enviar(ws, 'Page.navigate', { url: BASE + '/totem' })
@@ -394,18 +498,111 @@ async function main() {
     )) === true,
   )
 
-  // respaldo manual (entrada)
+  // ---------- TÓTEM: SALIDA MANUAL POR PLACA ----------
+  // cerrar el pase de salida para volver a la selección
   await clicSi(
     ws,
     `(() => {
-      const b = Array.from(document.querySelectorAll('button')).find(x => /Nuevo ingreso|Nuevo registro de salida/.test(x.textContent))
+      const b = Array.from(document.querySelectorAll('button')).find(x => /Nuevo registro de salida/.test(x.textContent))
       if (!b) return 'SIN_BTN'
       b.click(); return 'OK'
     })()`,
     6000,
   )
   await sleep(600)
-  // asegurar modo ENTRADA (es no-op si ya está activo)
+  const listaManual = await clicSi(
+    ws,
+    `(() => {
+      const b = Array.from(document.querySelectorAll('button')).find(x => /LISTA MANUAL/.test(x.textContent))
+      if (!b) return 'SIN_BTN'
+      b.click(); return 'OK'
+    })()`,
+    5000,
+  )
+  const placaUI = await esperar(
+    ws,
+    `document.body.innerText.includes('ESCRIBE EL CÓDIGO DE TU PLACA')`,
+    5000,
+  )
+  check('Salida manual pide código de placa', placaUI.ok, `${listaManual} (${placaUI.ms}ms)`)
+  check(
+    'Sin lista de plazas para liberar a voluntad',
+    (await evaluar(ws, `!document.body.innerText.includes('O TOCA TU PLAZA EN LA LISTA')`)) === true,
+  )
+  await evaluar(
+    ws,
+    `(() => {
+      const input = Array.from(document.querySelectorAll('input')).find(i => i.offsetParent && i.placeholder === 'ABC-123')
+      if (!input) return 'SIN_INPUT'
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      set.call(input, 'ZZZ-999')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return 'OK'
+    })()`,
+  )
+  await sleep(300)
+  await clicSi(
+    ws,
+    `(() => {
+      const b = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && /Buscar plaza/.test(x.textContent))
+      if (!b) return 'SIN_BTN'
+      b.click(); return 'OK'
+    })()`,
+    5000,
+  )
+  const sinCoincidencia = await esperar(
+    ws,
+    `document.body.innerText.includes('No hay plazas activas con la placa ZZZ-999')`,
+    5000,
+  )
+  check('Placa inexistente avisa sin liberar', sinCoincidencia.ok, `${sinCoincidencia.ms}ms`)
+
+  // búsqueda positiva con la placa de un ticket activo previo (si existe)
+  const placaReal = await evaluar(
+    ws,
+    `(() => {
+      const t = JSON.parse(localStorage.getItem('utpark.tickets') || '[]').find(x => x.estado === 'ingresado')
+      return t ? (t.placa || '') : ''
+    })()`,
+  )
+  if (placaReal) {
+    await evaluar(
+      ws,
+      `(() => {
+        const input = Array.from(document.querySelectorAll('input')).find(i => i.offsetParent && i.placeholder === 'ABC-123')
+        if (!input) return 'SIN_INPUT'
+        const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        set.call(input, ${JSON.stringify(placaReal)})
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        return 'OK'
+      })()`,
+    )
+    await sleep(300)
+    await clicSi(
+      ws,
+      `(() => {
+        const b = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && /Buscar plaza/.test(x.textContent))
+        if (!b) return 'SIN_BTN'
+        b.click(); return 'OK'
+      })()`,
+      5000,
+    )
+    const encontrado = await esperar(ws, `document.body.innerText.includes('PLAZA ENCONTRADA')`, 5000)
+    check('Búsqueda por placa encuentra su plaza', encontrado.ok, `${placaReal} (${encontrado.ms}ms)`)
+    await evaluar(
+      ws,
+      `(() => {
+        const b = Array.from(document.querySelectorAll('button')).find(x => x.offsetParent && x.textContent.trim() === 'Cancelar')
+        if (b) b.click()
+        return !!b
+      })()`,
+    )
+    await sleep(400)
+  } else {
+    check('Búsqueda por placa encuentra su plaza', true, 'sin tickets ingresados previos')
+  }
+
+  // ---------- TÓTEM: RESPALDO MANUAL DE ENTRADA ----------
   await evaluar(
     ws,
     `(() => {
@@ -414,7 +611,7 @@ async function main() {
       return !!b
     })()`,
   )
-  await sleep(400)
+  await sleep(600)
   const aManual = await clicSi(
     ws,
     `(() => {
@@ -443,6 +640,20 @@ async function main() {
   )
   const elegida = await esperar(ws, `document.body.innerText.includes('ELEGIDA')`, 5000)
   check('Tótem selecciona plaza', elegida.ok, `${totemClic} (${elegida.ms}ms)`)
+  // placa fresca para el registro manual (una plaza por coche)
+  const placaTotem = 'TOT-' + String(Date.now()).slice(-5)
+  await evaluar(
+    ws,
+    `(() => {
+      const input = Array.from(document.querySelectorAll('input')).find(i => i.offsetParent && i.value === 'ABC-123')
+      if (!input) return 'SIN_INPUT'
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      set.call(input, ${JSON.stringify(placaTotem)})
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      return 'OK'
+    })()`,
+  )
+  await sleep(300)
   const confirmar = await clicSi(
     ws,
     `(() => {

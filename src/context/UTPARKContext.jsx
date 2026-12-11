@@ -356,6 +356,31 @@ export function UTPARKProvider({ children }) {
   }, [])
   const cerrarTicket = useCallback(() => setTicketVisible(false), [])
 
+  // Una sola plaza activa por coche: busca la placa en tickets activos y en plazas
+  // ocupadas/reservadas (excluye el ticket/plaza propio cuando se indica).
+  const buscarPlacaActiva = useCallback(
+    (placa, excluir = {}) => {
+      const cod = (placa || '').trim().toUpperCase()
+      if (!cod) return null
+      const t = ticketsDocs.find(
+        (x) =>
+          x.id !== excluir.ticketId &&
+          (x.estado === 'reservado' || x.estado === 'ingresado') &&
+          (x.placa || '').trim().toUpperCase() === cod,
+      )
+      if (t) return { plazaId: t.plazaId, codigo: t.codigo }
+      const p = plazas.find(
+        (x) =>
+          x.id !== excluir.plazaId &&
+          x.estado !== 'libre' &&
+          (x.placa || '').trim().toUpperCase() === cod,
+      )
+      if (p) return { plazaId: p.id, codigo: p.codigo }
+      return null
+    },
+    [ticketsDocs, plazas],
+  )
+
   const ocupar = useCallback(
     async (id, placa) => {
       const ok = await aplicar(id, { estado: 'ocupado', placa, expiraEn: null })
@@ -368,6 +393,15 @@ export function UTPARKProvider({ children }) {
 
   const apartar = useCallback(
     async (id, placa) => {
+      const cod = (placa || '').trim()
+      const conflicto = buscarPlacaActiva(cod)
+      if (conflicto) {
+        notificar(
+          `Tu placa ${cod.toUpperCase()} ya tiene la plaza ${conflicto.codigo} activa · una plaza por coche`,
+          'error',
+        )
+        return false
+      }
       const expiraEn = Date.now() + 600000
       const ok = await aplicar(id, { estado: 'reservado', placa, expiraEn })
       setModalPlaza(null)
@@ -379,7 +413,7 @@ export function UTPARKProvider({ children }) {
       notificar(`Reserva creada · ${codigoDe(id)} · 10 minutos`)
       return true
     },
-    [aplicar, construirTicket, persistirTicket, notificar],
+    [buscarPlacaActiva, aplicar, construirTicket, persistirTicket, notificar],
   )
 
   const liberar = useCallback(
@@ -422,6 +456,10 @@ export function UTPARKProvider({ children }) {
         await persistirTicket({ ...t, estado: 'expirado' })
         return { ok: false, error: 'La reserva expiró' }
       }
+      const conflicto = buscarPlacaActiva(t.placa, { ticketId: t.id, plazaId: t.plazaId })
+      if (conflicto) {
+        return { ok: false, error: `Tu placa ya tiene la plaza ${conflicto.codigo} activa` }
+      }
       const okPlaza = await aplicar(t.plazaId, {
         estado: 'ocupado',
         placa: t.placa,
@@ -433,7 +471,7 @@ export function UTPARKProvider({ children }) {
       notificar(`Check-in QR · Plaza ${t.codigo} ocupada · ${t.placa}`)
       return { ok: true, ticket: actualizado, okPlaza }
     },
-    [aplicar, persistirTicket, notificar, setMiPlaza],
+    [buscarPlacaActiva, aplicar, persistirTicket, notificar, setMiPlaza],
   )
 
   const registrarSalida = useCallback(
@@ -467,11 +505,15 @@ export function UTPARKProvider({ children }) {
 
   const cancelarReserva = useCallback(
     async (id) => {
-      const ok = await aplicar(id, { estado: 'libre', placa: '', expiraEn: null })
       const t = (ticketsRef.current || []).find(
         (x) => x.plazaId === id && (x.estado === 'reservado' || x.estado === 'ingresado'),
       )
-      if (t) await persistirTicket({ ...t, estado: 'cancelado' })
+      if (!t) {
+        notificar('Esta plaza no tiene tu reserva activa', 'error')
+        return false
+      }
+      const ok = await aplicar(id, { estado: 'libre', placa: '', expiraEn: null })
+      await persistirTicket({ ...t, estado: 'cancelado' })
       setTicketVisible(false)
       setModalPlaza(null)
       if (ok) notificar(`Reserva cancelada · Plaza ${codigoDe(id)} liberada`, 'info')
@@ -532,6 +574,7 @@ export function UTPARKProvider({ children }) {
     ocupar,
     apartar,
     liberar,
+    buscarPlacaActiva,
     registrarIngreso,
     registrarSalida,
     crearTicketIngresado,
